@@ -12,7 +12,10 @@ use crate::ytm::SongRating;
 /// looks past the edge of a thin target on a higher layer (the progress line's, just above
 /// the player bar), so whatever's under it would light up as if pointed at.
 pub fn pointer_on(resp: &Response) -> bool {
-    resp.contains_pointer() && resp.ctx.input(|i| i.pointer.latest_pos()).and_then(|p| resp.ctx.layer_id_at(p)).is_none_or(|l| l == resp.layer_id)
+    // A finger scrolling the page (or a shelf) passes over cards without lighting them up,
+    // as on any phone: it's on them, but it isn't pointing at them.
+    let scrolled_over = resp.ctx.dragged_id().is_some_and(|d| d != resp.id) && resp.ctx.input(|i| i.any_touches());
+    !scrolled_over && resp.contains_pointer() && resp.ctx.input(|i| i.pointer.latest_pos()).and_then(|p| resp.ctx.layer_id_at(p)).is_none_or(|l| l == resp.layer_id)
 }
 
 pub fn named(resp: Response, name: &str) -> Response {

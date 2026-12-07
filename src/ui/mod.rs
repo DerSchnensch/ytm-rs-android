@@ -2850,7 +2850,15 @@ const VIDEO_QUALITIES: [u32; 4] = [1080, 720, 480, 360];
 /// asks for more: frames wait for 60 fps unless the listener is doing something that wants
 /// every frame (clicking, typing, scrolling, moving or resizing the window), or the lyrics
 /// run at the screen's rate.
+///
+/// Not on Android: there frames start only on the display's vsync (the vendored winit's
+/// vsync.rs), so input can't run them faster than the screen, and waiting here held
+/// everything that moves without a finger on the screen (a fling's glide, the stretch
+/// springing back, sheets sliding) to 60 fps on a 120 Hz screen.
 fn frame_pace(raw: &egui::RawInput, full_rate: bool) {
+    if cfg!(target_os = "android") {
+        return;
+    }
     use egui::Event as E;
     struct State {
         last: Option<std::time::Instant>,
