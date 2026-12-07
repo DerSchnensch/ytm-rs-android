@@ -2148,18 +2148,22 @@ pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
     let sheet = sheet.translate(vec2(0.0, (1.0 - theme::ease_out(e)) * 14.0));
     // Over the queue, when it floats over the page too.
     ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("settings-sheet")));
+    // Phones: it reaches the window's very top, behind the camera.
+    let phone = super::phone::on();
+    let reach = if phone { region.with_min_y(super::shell::bleed(region).top()) } else { region };
     egui::Area::new(egui::Id::unique("settings-sheet")).order(egui::Order::Middle).fixed_pos(region.min).constrain(false).show(ctx, |ui| {
-        ui.set_clip_rect(region);
+        ui.set_clip_rect(reach);
         // The app shows through, dimmed, and a click on it closes Settings.
         let scrim = ui.allocate_rect(region, Sense::click());
-        ui.painter().rect_filled(region, 0.0, theme::shade(0.45 * e));
+        ui.painter().rect_filled(reach, 0.0, theme::shade(0.45 * e));
         super::titlebar::drag_area(ui, Rect::from_min_size(region.min, vec2(region.width(), top)), "settings-scrim");
         ui.multiply_opacity(e);
         let frame = super::notes::surface();
         let [r, g, b, _] = frame.fill.to_srgba_unmultiplied();
-        let radius = if narrow { egui::CornerRadius { nw: frame.corner_radius.nw, ne: frame.corner_radius.ne, sw: 0, se: 0 } } else { frame.corner_radius };
+        let radius = if phone { egui::CornerRadius::ZERO } else if narrow { egui::CornerRadius { nw: frame.corner_radius.nw, ne: frame.corner_radius.ne, sw: 0, se: 0 } } else { frame.corner_radius };
         let frame = frame.fill(Color32::from_rgb(r, g, b)).corner_radius(radius);
-        ui.painter().add(if narrow { frame.shadow(egui::epaint::Shadow::NONE) } else { frame }.paint(sheet));
+        let painted = if phone { sheet.with_min_y(reach.top().min(sheet.top())) } else { sheet };
+        ui.painter().add(if narrow { frame.shadow(egui::epaint::Shadow::NONE) } else { frame }.paint(painted));
         // Clicks on the sheet are its own.
         ui.interact(sheet, ui.scope_id().with("sheet"), Sense::click());
         let line = egui::Stroke::new(1.0, theme::glass(0.07));

@@ -2,6 +2,12 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.1] - 2026-12-07
+
+### Edge-to-edge, everywhere on phones
+- The dark band behind the top bar while you scroll now reaches the very top of the screen, behind the camera, instead of stopping below it.
+- Settings does too, and its top corners are square on phones, so it runs edge to edge.
+
 ## [1.1.0] - 2026-12-07
 
 ### ☰ menu instead of bottom tabs (phones)

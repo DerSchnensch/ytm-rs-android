@@ -1143,12 +1143,15 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         let r = ui.max_rect();
         let screen = ui.ctx().content_rect();
         let [a, px] = tb.band.unwrap_or([0.0, search_h + 34.0]);
-        let band = Rect::from_min_max(pos2(r.left() - 28.0, screen.top()), pos2(r.right(), r.top() + px));
+        // From the window's very top (behind the camera on a phone).
+        let band = Rect::from_min_max(pos2(r.left() - 28.0, bleed(screen).top()), pos2(r.right(), r.top() + px));
+        let mut bp = ui.painter().clone();
+        bp.set_clip_rect(ui.painter().clip_rect().union(band));
         let scrolled = (app.page_scrolled / 40.0).clamp(0.0, 1.0);
         let on = if tb.band_on_scroll { scrolled } else { 1.0 };
         // The band takes the pointer from what's scrolled under it.
         if let Some(g) = glass {
-            let back = Rect::from_min_size(band.min, vec2(band.width(), r.top() + search_h + 6.0 - screen.top()));
+            let back = Rect::from_min_size(band.min, vec2(band.width(), r.top() + search_h + 6.0 - band.top()));
             ui.interact(back, ui.scope_id().with("band-back"), Sense::click_and_drag());
             // It runs up over the window's top, so it moves the window as the title bar would.
             super::titlebar::drag_area_over_search(ui, back, "band-back");
@@ -1157,22 +1160,22 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
             // It's there once the page has moved under it, and fades out down its lower edge
             // and at its ends, so it never ends in a visible line.
             let fade = (search_h.max(42.0) * 0.8).round();
-            crate::shader::frost_contained(ui.painter(), frosted, crate::shader::Frost { look: g, radius: 0.0, opacity: scrolled, fade }, 28.0);
+            crate::shader::frost_contained(&bp, frosted, crate::shader::Frost { look: g, radius: 0.0, opacity: scrolled, fade }, 28.0);
             // Bright art scrolled under it shows through the blur and the controls get lost in
             // it: once the page moves, an even shade over the row, as much as the theme's own
             // band leaves out. It fades out over the same stretch as the frost, so there's
             // only the one fade to see.
             let s = MIN_BAND_SHADE * scrolled - a * on;
             if s > 0.0 {
-                fade_out_down(ui.painter(), frosted, fade, shade(s));
+                fade_out_down(&bp, frosted, fade, shade(s));
             }
             if a > 0.0 {
                 let top = crate::preset::hex(&tb.band_color).filter(|_| flat.is_none()).map_or(shade(a * on), |c| theme::with_alpha(c, a * on));
-                fade_out_down(ui.painter(), frosted, fade, top);
+                fade_out_down(&bp, frosted, fade, top);
             }
         } else if a > 0.0 {
             let top = crate::preset::hex(&tb.band_color).filter(|_| flat.is_none()).map_or(shade(a * on), |c| theme::with_alpha(c, a * on));
-            smooth_vgradient(ui.painter(), band, top, Color32::TRANSPARENT);
+            smooth_vgradient(&bp, band, top, Color32::TRANSPARENT);
         }
     }
     if let Some(max) = tb.capsule_px {
