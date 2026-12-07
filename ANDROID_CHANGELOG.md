@@ -2,6 +2,18 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.4] - 2026-12-08
+
+### Scrolling, finally smooth
+- Scrolling no longer slows down when your finger lands on a song, album or playlist card. A swipe that started on a card was handled like a tap-and-hold on it, which held the page back. Cards also no longer light up under a passing swipe.
+- A glide runs at your screen's full refresh rate (120 Hz) the whole way. Before, frames dropped to 60 Hz the moment your finger lifted.
+- Swiping up or down while on a row of cards scrolls the page the same as anywhere else, with the same glide.
+- The app tells Android how much work each frame takes (Android 13 and up), so the phone stays fast enough for 120 Hz during a glide too.
+- The app is built with full optimization, so each frame takes less work.
+
+### Frame stats
+- A third line shows where each frame's time goes (building the screen, shapes, drawing), how many frosted panels it drew, and whether Android is taking the app's performance hints.
+
 ## [1.1.3] - 2026-12-07
 
 ### Scrolling
