@@ -1217,11 +1217,15 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         // The phone layout: ☰ (the pages' drawer) in back's place; Android's own back goes
         // back. Then the search box.
         let phone = super::phone::on();
-        if phone {
-            super::phone::menu_button(ui);
-        } else if icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false).clicked() {
-            app.nav_back(ui.ctx());
-        }
+        let back = if phone {
+            super::phone::menu_button(ui)
+        } else {
+            let back = icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false);
+            if back.clicked() {
+                app.nav_back(ui.ctx());
+            }
+            back
+        };
         if !phone && icon_button(ui, icon::CHEVRON_RIGHT, 20.0, crate::tr!("nav-forward"), false).clicked() {
             app.nav_forward();
         }

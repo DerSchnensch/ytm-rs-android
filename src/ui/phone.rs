@@ -25,7 +25,7 @@ pub fn set_drawer(open: bool) {
 }
 
 /// The ☰ button at the top left, in place of back (Android's own back gesture goes back).
-pub fn menu_button(ui: &mut Ui) {
+pub fn menu_button(ui: &mut Ui) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::click());
     let resp = named(resp, "Menu");
     let press = super::motion::spring(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.85 } else { 1.0 });
@@ -39,6 +39,7 @@ pub fn menu_button(ui: &mut Ui) {
     if resp.clicked() {
         set_drawer(!drawer_open());
     }
+    resp
 }
 
 /// The drawer: the pages, sliding in from the left over a dimmed page; a tap beside it,
@@ -106,7 +107,7 @@ pub fn drawer(app: &mut App, ctx: &egui::Context) {
                 // Each row comes in a little after the one above.
                 let lag = (shown * 1.25 - i as f32 * 0.05).clamp(0.0, 1.0);
                 let row = Rect::from_min_size(pos2(panel.left() + 12.0, y), vec2(w - 24.0, 52.0)).translate(vec2(-18.0 * (1.0 - lag), 0.0));
-                let resp = named(ui.interact(row, ui.id().with(("phone-drawer-item", i)), Sense::click()), label);
+                let resp = named(ui.interact(row, ui.scope_id().with(("phone-drawer-item", i)), Sense::click()), label);
                 let press = super::motion::spring(ctx, resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.96 } else { 1.0 });
                 let row = Rect::from_center_size(row.center(), row.size() * press);
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(full));
