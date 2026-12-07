@@ -155,6 +155,22 @@ impl State {
     }
 }
 
+/// ytm-rs: the tag a draggable [`ScrollArea`]'s content carries: its drag's id, and which
+/// ways it scrolls.
+const DRAG_TAG: &str = "ytm-rs scroll drag";
+
+/// ytm-rs: the drag id of the innermost [`ScrollArea`] around `ui` that a drag scrolls along
+/// `axis` (0 sideways, 1 up and down), if any. A widget that takes a drag of its own and
+/// finds it's really one for that area (a swipe up a sideways shelf) hands it over with
+/// [`crate::Context::set_dragged_id`]: the area then moves, and flings when let go, exactly
+/// as if the drag had started on it.
+pub fn enclosing_drag_id(ui: &Ui, axis: usize) -> Option<Id> {
+    ui.stack().iter().find_map(|frame| {
+        let (id, enabled) = frame.tags().get_downcast::<(Id, Vec2b)>(DRAG_TAG)?;
+        enabled[axis].then_some(*id)
+    })
+}
+
 /// Is `ui` inside another [`ScrollArea`]?
 fn has_scrolling_ancestor(ui: &Ui) -> bool {
     ui.stack()
@@ -892,9 +908,18 @@ impl ScrollArea {
         // when we're at the edge.
         let has_scrolling_ancestor = has_scrolling_ancestor(ui);
 
+        // ytm-rs: what a drag inside may hand over to (see `enclosing_drag_id`); as the
+        // drag below is set up.
+        let mut stack_info = UiStackInfo::new(UiKind::ScrollArea);
+        if scroll_source.drag.enabled(ui.ctx())
+            && ui.is_enabled()
+            && state.content_is_too_large.any()
+        {
+            stack_info = stack_info.with_tag_value(DRAG_TAG, (id.with("area"), direction_enabled));
+        }
         let mut content_ui = ui.new_child(
             UiBuilder::new()
-                .ui_stack_info(UiStackInfo::new(UiKind::ScrollArea))
+                .ui_stack_info(stack_info)
                 .max_rect(content_max_rect),
         );
 
@@ -1861,5 +1886,51 @@ mod tests {
         };
         assert_eq!(state.clamped_offset(), Vec2::new(0.0, 100.0));
         assert_eq!(state.overscroll(), Vec2::new(-10.0, 50.0));
+    }
+
+    /// ytm-rs: a widget inside that takes a drag and hands it to the area (as a sideways
+    /// shelf does with a swipe up) leaves the area following the finger from then on.
+    #[test]
+    fn a_drag_handed_to_the_area_moves_it() {
+        use crate::{Event, Modifiers, PointerButton, RawInput, vec2};
+        let ctx = Context::default();
+        let frame = |events: Vec<Event>| {
+            let mut offset = 0.0;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                // As on a touch screen (a test has none).
+                let always = ScrollSource { drag: DragScroll::Always, ..ScrollSource::default() };
+                let area = ScrollArea::vertical().id_salt("page").scroll_source(always).show(ui, |ui| {
+                    let shelf = ui.allocate_response(vec2(150.0, 1000.0), Sense::DRAG);
+                    if shelf.dragged()
+                        && let Some(page) = enclosing_drag_id(ui, 1)
+                    {
+                        ui.ctx().set_dragged_id(page);
+                    }
+                    // Nothing around it scrolls sideways.
+                    assert!(enclosing_drag_id(ui, 0).is_none());
+                });
+                offset = area.state.offset.y;
+            });
+            out.textures_delta.clear();
+            offset
+        };
+        let at = |y: f32| Pos2::new(100.0, y);
+        let press = |y: f32, pressed| Event::PointerButton { pos: at(y), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        // Laid out once first: only an area with more than fits takes a drag.
+        frame(vec![]);
+        // Pressed: a drag-only widget has the drag from the press on, and hands it over.
+        frame(vec![Event::PointerMoved(at(150.0)), press(150.0, true)]);
+        frame(vec![Event::PointerMoved(at(140.0))]);
+        let mut offset = 0.0;
+        for y in [120.0, 100.0, 80.0, 60.0] {
+            offset = frame(vec![Event::PointerMoved(at(y))]);
+        }
+        assert!((offset - 90.0).abs() < 1.0, "the area follows the finger's 90 points up from the press, not {offset}");
+        frame(vec![press(60.0, false)]);
     }
 }

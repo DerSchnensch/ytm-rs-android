@@ -2240,7 +2240,7 @@ pub(super) enum ShelfDrag {
 
 /// A drag on a shelf. A finger, once it has gone a few points, scrolls only the way it
 /// started for the rest of it, as phones and browsers do with a scroller inside a page:
-/// the shelf sideways, the page up and down. The mouse's left button drags the shelf
+/// the shelf sideways, the page up and down (handed over to the page's own drag). The mouse's left button drags the shelf
 /// sideways only, once it has gone too far for a click. Let go, and it coasts on.
 pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfDrag {
     use egui::style::ScrollAnimation;
@@ -2272,7 +2272,16 @@ pub(super) fn shelf_drag(ui: &Ui, resp: &Response, state_id: egui::Id) -> ShelfD
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 out = ShelfDrag::Move(step.x);
             }
-            Some(_) => ui.scroll_with_delta_animation(vec2(0.0, step.y), ScrollAnimation::none()),
+            Some(_) => {
+                ui.scroll_with_delta_animation(vec2(0.0, step.y), ScrollAnimation::none());
+                // From here on the page itself takes the drag: it follows the finger and
+                // flings when let go just as when the swipe starts between shelves, instead
+                // of being pushed along by this shelf and coasting its own, different way.
+                if let Some(page) = egui::scroll_area::enclosing_drag_id(ui, 1) {
+                    ui.ctx().set_dragged_id(page);
+                    (moved, axis) = (Vec2::ZERO, None);
+                }
+            }
             None => {}
         }
     }
