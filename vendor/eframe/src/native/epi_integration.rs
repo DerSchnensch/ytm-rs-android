@@ -124,6 +124,27 @@ fn largest_monitor_point_size(egui_zoom_factor: f32, event_loop: &ActiveEventLoo
 // ----------------------------------------------------------------------------
 
 /// For loading/saving app state and/or egui memory to disk.
+/// The time egui moves things by this frame, in seconds since `beginning`.
+///
+/// ytm-rs: on Android it's the time of the vsync the frame started on, not when its code got
+/// to run, as Android's own views take `Choreographer`'s frame time. A frame that starts a
+/// little late then still moves scrolling and animations by whole refreshes, the same as the
+/// frames around it, instead of by whatever its own delay happened to be. Never earlier
+/// than the last frame's.
+pub fn frame_clock(beginning: Instant) -> f64 {
+    let now = beginning.elapsed().as_secs_f64();
+    #[cfg(target_os = "android")]
+    let now = {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let age = winit::platform::android::frame_vsync_age().map_or(0.0, |a| a.as_secs_f64());
+        let at = (now - age).max(f64::from_bits(LAST.load(Ordering::Relaxed)));
+        LAST.store(at.to_bits(), Ordering::Relaxed);
+        at
+    };
+    now
+}
+
 pub fn create_storage(_app_name: &str) -> Option<Box<dyn epi::Storage>> {
     #[cfg(feature = "persistence")]
     if let Some(storage) = super::file_storage::FileStorage::from_app_id(_app_name) {
@@ -418,7 +439,7 @@ impl EpiIntegration {
         let mut raw_input = core::mem::take(&mut self.pending_raw_input);
         raw_input.append(new_input); // The new input wins where they overlap
 
-        raw_input.time = Some(self.beginning.elapsed().as_secs_f64());
+        raw_input.time = Some(frame_clock(self.beginning));
 
         app.raw_input_hook(&self.egui_ctx, &mut raw_input);
 

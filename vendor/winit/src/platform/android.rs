@@ -75,6 +75,15 @@ use crate::window::{Window, WindowAttributes};
 
 use self::activity::{AndroidApp, ConfigurationRef, Rect};
 
+/// ytm-rs: how long ago the display's vsync came that the frame being drawn started on.
+///
+/// An app that moves things by the time of the vsync (now less this) rather than by when its
+/// code got to run moves them evenly, as Android's own views do with `Choreographer`'s frame
+/// time. `None` before the first frame, or when it is too old to be this frame's.
+pub fn frame_vsync_age() -> Option<std::time::Duration> {
+    crate::platform_impl::frame_vsync_age()
+}
+
 /// Additional methods on [`EventLoop`] that are specific to Android.
 pub trait EventLoopExtAndroid {
     /// Get the [`AndroidApp`] which was used to create this event loop.

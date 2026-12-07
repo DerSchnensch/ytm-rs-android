@@ -28,6 +28,7 @@ use crate::window::{
 mod keycodes;
 mod resample;
 mod vsync;
+pub use vsync::frame_vsync_age;
 
 pub(crate) use crate::cursor::{
     NoCustomCursor as PlatformCustomCursor, NoCustomCursor as PlatformCustomCursorSource,
@@ -392,13 +393,20 @@ impl<T: 'static> EventLoop<T> {
                     callback(event, self.window_target());
                 }
             }
-            if frame_time.is_some() {
+            if let Some(vsync) = frame_time {
                 pending_redraw = false;
+                // ytm-rs: the app's clock for this frame is its vsync (see `frame_vsync_age`).
+                vsync::set_frame_vsync(vsync);
                 let event = event::Event::WindowEvent {
                     window_id: window::WindowId(WindowId),
                     event: event::WindowEvent::RedrawRequested,
                 };
                 callback(event, self.window_target());
+                // ytm-rs: the next vsync is asked for now, while this frame is still on its
+                // way, so a frame that runs a little long doesn't cost a whole refresh.
+                if self.android_app.native_window().is_some() {
+                    self.vsync.arm();
+                }
             }
         }
 

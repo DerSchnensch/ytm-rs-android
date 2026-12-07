@@ -193,6 +193,9 @@ winresource = "0.1.31"
 # Android: keeps the app's logic running in the background (see its glow_integration.rs,
 # `on_suspend`).
 eframe = { path = "vendor/eframe" }
+# Android: touch scrolling works as Android's own does, a fit of the swipe's speed and
+# OverScroller's fling curve (see its containers/android_scroll.rs).
+egui = { path = "vendor/egui" }
 epaint = { path = "vendor/epaint" }
 souvlaki = { path = "vendor/souvlaki" }
 winit = { path = "vendor/winit" }

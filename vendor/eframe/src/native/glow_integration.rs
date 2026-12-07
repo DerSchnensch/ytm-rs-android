@@ -695,7 +695,7 @@ impl GlowWinitRunning<'_> {
 
             self.integration.pre_update();
 
-            raw_input.time = Some(self.integration.beginning.elapsed().as_secs_f64());
+            raw_input.time = Some(super::epi_integration::frame_clock(self.integration.beginning));
             raw_input.viewports = glutin
                 .viewports
                 .iter()
@@ -1771,7 +1771,7 @@ fn render_immediate_viewport(
             .iter()
             .map(|(id, viewport)| (*id, viewport.info.clone()))
             .collect();
-        raw_input.time = Some(beginning.elapsed().as_secs_f64());
+        raw_input.time = Some(super::epi_integration::frame_clock(beginning));
         raw_input
     };
 

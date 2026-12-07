@@ -704,7 +704,7 @@ impl WgpuWinitRunning<'_> {
 
             integration.pre_update();
 
-            raw_input.time = Some(integration.beginning.elapsed().as_secs_f64());
+            raw_input.time = Some(super::epi_integration::frame_clock(integration.beginning));
             raw_input.viewports = viewports
                 .iter()
                 .map(|(id, viewport)| (*id, viewport.info.clone()))
@@ -1253,7 +1253,7 @@ fn render_immediate_viewport(
             .iter()
             .map(|(id, viewport)| (*id, viewport.info.clone()))
             .collect();
-        input.time = Some(beginning.elapsed().as_secs_f64());
+        input.time = Some(super::epi_integration::frame_clock(beginning));
         input
     };
 
