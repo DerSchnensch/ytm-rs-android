@@ -332,17 +332,23 @@ fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind
         paint_glow(app, ui, rect, clip);
     }
     if app.visualizer && app.playing() && app.shown_video().is_none() {
-        visualizer(app, &painter, rect);
-        // The bars change every ~21 ms: 30 fps, like the animated layer, without drawing
-        // Now playing at the screen's full rate.
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        visualizer(app, &ctx, &painter, rect);
+        if cfg!(target_os = "android") {
+            // Android: at the screen's full rate (120 Hz), the bars gliding between
+            // measurements, as the rest of the app moves.
+            ctx.request_repaint();
+        } else {
+            // The bars change every ~21 ms: 30 fps, like the animated layer, without drawing
+            // Now playing at the screen's full rate.
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
     }
 }
 
 /// Settings › Appearance › Visualizer: a bar per band along the bottom, in the accent
 /// colour, faint enough for the lyrics and art over it.
-fn visualizer(app: &App, painter: &egui::Painter, rect: Rect) {
-    let bars = app.audio.status.spectrum();
+fn visualizer(app: &App, ctx: &egui::Context, painter: &egui::Painter, rect: Rect) {
+    let bars = glide_bars(ctx, app.audio.status.spectrum());
     // On the content's bottom edge: the player bar covers the backdrop below it.
     let bottom = if app.fullscreen { rect.bottom() } else { rect.bottom() - app.bar_height() };
     let (gap, max_h) = (4.0, rect.height() * 0.22);
@@ -353,6 +359,26 @@ fn visualizer(app: &App, painter: &egui::Painter, rect: Rect) {
         let x = rect.left() + gap + i as f32 * (w + gap);
         painter.rect_filled(Rect::from_min_max(pos2(x, bottom - h), pos2(x + w, bottom)), w.min(6.0) / 2.0, color);
     }
+}
+
+/// The bars as drawn: each eased toward its latest measurement (every ~21 ms) over a
+/// few frames, so at 120 Hz they move every frame instead of stepping 47 times a second.
+fn glide_bars<const N: usize>(ctx: &egui::Context, target: [f32; N]) -> [f32; N] {
+    /// How quickly a bar catches up, seconds: about 2/3 of the way in this long.
+    const TAU: f64 = 0.018;
+    let id = egui::Id::unique("np-visualizer-shown");
+    let now = ctx.input(|i| i.time);
+    let Some((last, mut shown)) = ctx.data(|d| d.get_temp::<(f64, [f32; N])>(id)) else {
+        ctx.data_mut(|d| d.insert_temp(id, (now, target)));
+        return target;
+    };
+    // Real time since the last frame; a long gap (Now playing closed a while) just jumps.
+    let k = (1.0 - (-(now - last).clamp(0.0, 1.0) / TAU).exp()) as f32;
+    for (s, t) in shown.iter_mut().zip(target) {
+        *s += (t - *s) * k;
+    }
+    ctx.data_mut(|d| d.insert_temp(id, (now, shown)));
+    shown
 }
 
 /// About how much of the art's own brightness now playing's background shows, after the
