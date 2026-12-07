@@ -2,6 +2,14 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.0.1] - 2026-12-07
+
+### Phone player bar
+- The bar at the bottom now has every control, in two rows: the song and ♡ on top, and shuffle, previous, play/pause, next and repeat centered underneath. Before, only ♡, play/pause and next fit.
+- Play/pause sits on a filled disc in the middle, with the same squish, spring and ripple.
+- Shuffle and repeat light up in your accent color with a dot underneath while on. Repeat shows when it's repeating one song.
+- Every button gives a little squish when pressed, and the skips flick in their direction.
+
 ## [1.0.0] - 2026-12-07
 
 The first numbered Android release. It covers everything this port adds to the desktop app (upstream ytm-rs 0.4.1, commit `8829632`).

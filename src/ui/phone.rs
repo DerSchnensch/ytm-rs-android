@@ -9,13 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use egui::{Rect, Sense, Ui, pos2, vec2};
 
 use super::widgets::{self, icon_at, named, paint_cover, text_at};
-use super::{Action, App, LibTab, Page};
+use super::{Action, App, LibTab, Page, Repeat};
 use crate::theme::{self, icon};
 
 static ON: AtomicBool = AtomicBool::new(false);
 
 /// The phone layout's player bar height, points.
-pub const BAR_H: f32 = 64.0;
+pub const BAR_H: f32 = 118.0;
 /// The tabs' height, points.
 pub const TABS_H: f32 = 58.0;
 
@@ -104,8 +104,11 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     song.set_clip_rect(ui.clip_rect());
     song.multiply_opacity(alpha);
 
-    let pad = 10.0;
-    let art = Rect::from_min_size(pos2(r.left() + pad, r.center().y - 22.0), vec2(44.0, 44.0));
+    // Two rows: the song (cover, title, ♡) on top, the controls centred below.
+    let pad = 12.0;
+    let top_cy = r.top() + 32.0;
+    let ctl_cy = r.bottom() - 30.0;
+    let art = Rect::from_min_size(pos2(r.left() + pad, top_cy - 22.0), vec2(44.0, 44.0));
     {
     let ui = &mut song;
     match &track {
@@ -117,16 +120,15 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     }
     }
 
-    // ♡ ▶ ⏭ at the right.
     let size = 44.0;
-    let next_c = pos2(r.right() - pad - size / 2.0, r.center().y);
-    let play_c = pos2(next_c.x - size, r.center().y);
-    let like_c = pos2(play_c.x - size, r.center().y);
     let button = |ui: &mut Ui, c: egui::Pos2, id: &str, name: &str| {
         let rect = Rect::from_center_size(c, vec2(size, size));
         named(ui.interact(rect, ui.scope_id().with(("phone-bar-btn", id)), Sense::click()), name)
     };
     let has_song = track.is_some();
+
+    // ♡ at the top right.
+    let like_c = pos2(r.right() - pad - size / 2.0 + 4.0, top_cy);
     if has_song {
         let liked = app.heard_liked();
         let like = button(ui, like_c, "like", crate::tr!("ui-like"));
@@ -142,45 +144,91 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
             app.actions.push(a);
         }
     }
+
+    // ⤮ ⏮ ▶ ⏭ ⟳ centred along the bottom row, spread to the width.
+    let step = ((r.width() - 2.0 * pad) / 5.0).min(76.0);
+    let cx = r.center().x;
+    let fg = if has_song { theme::text() } else { theme::text_faint() };
+    let accent = app.accent_color();
+    // A side button: kicked on a tap (skips flick their way, toggles pop), with a dot
+    // under it while on.
+    let side = |ui: &mut Ui, k: f32, glyph: char, id: &str, name: &str, on: bool, px: f32| -> bool {
+        let c = pos2(cx + k * step, ctl_cy);
+        let resp = button(ui, c, id, name);
+        let kick = super::motion::kicked(ui.ctx(), resp.id);
+        let (shift, px) = match glyph {
+            icon::SKIP_BACK => (-6.0 * kick, px),
+            icon::SKIP_FORWARD => (6.0 * kick, px),
+            _ => (0.0, px * (1.0 + 0.28 * kick)),
+        };
+        let press = super::motion::spring(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.85 } else { 1.0 });
+        let col = if on { accent } else { fg };
+        icon_at(ui, c + vec2(shift, 0.0), glyph, px * press, col);
+        let dot = theme::anim_bool(ui.ctx(), resp.id.with("dot"), on, 0.2);
+        if dot > 0.0 {
+            ui.painter().circle_filled(c + vec2(0.0, px / 2.0 + 7.0), 2.0 * (0.4 + 0.6 * dot), theme::with_alpha(accent, dot));
+        }
+        if resp.clicked() && has_song {
+            super::motion::kick(ui.ctx(), resp.id);
+            return true;
+        }
+        false
+    };
+    if side(ui, -2.0, icon::SHUFFLE, "shuffle", crate::tr!("ui-shuffle"), app.queue.shuffled(), 19.0) {
+        app.toggle_shuffle();
+    }
+    if side(ui, -1.0, icon::SKIP_BACK, "prev", crate::tr!("ui-previous"), false, 22.0) {
+        super::motion::skipped(-1);
+        app.prev();
+    }
+    if side(ui, 1.0, icon::SKIP_FORWARD, "next", crate::tr!("ui-next"), false, 22.0) {
+        super::motion::skipped(1);
+        app.next();
+    }
+    let (rep_icon, rep_on) = match app.queue.repeat {
+        Repeat::Off => (icon::REPEAT, false),
+        Repeat::All => (icon::REPEAT, true),
+        Repeat::One => (icon::REPEAT_1, true),
+    };
+    if side(ui, 2.0, rep_icon, "repeat", crate::tr!("ui-repeat"), rep_on, 19.0) {
+        app.queue.repeat = app.queue.repeat.next();
+    }
+
+    // ▶ in the middle, on a filled disc: squishes under the press and springs back, a
+    // ring spreading from a tap.
+    let play_c = pos2(cx, ctl_cy);
     let play = button(ui, play_c, "play", if app.playing() { crate::tr!("ui-pause") } else { crate::tr!("ui-play") });
-    // Squishes under the press, springs back; a ring spreads from a tap.
-    let squish = super::motion::spring(ui.ctx(), play.id.with("spring"), if play.is_pointer_button_down_on() { 0.8 } else { 1.0 });
-    super::motion::paint_ripple(ui, play.id, play_c, 16.0, theme::text());
+    let squish = super::motion::spring(ui.ctx(), play.id.with("spring"), if play.is_pointer_button_down_on() { 0.82 } else { 1.0 });
+    super::motion::paint_ripple(ui, play.id, play_c, 22.0, theme::text());
+    ui.painter().circle_filled(play_c, 22.0 * squish, if has_song { theme::text() } else { theme::text_faint() });
+    let ink = theme::bg();
     if app.buffering {
         let a = now as f32 * 6.0;
         let pts = (0..20).map(|i| play_c + vec2((a + i as f32 * 0.22).cos(), (a + i as f32 * 0.22).sin()) * 9.0).collect();
-        ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::line(pts, egui::epaint::PathStroke::new(2.0, theme::text()))));
+        ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::line(pts, egui::epaint::PathStroke::new(2.0, ink))));
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     } else if app.playing() {
-        widgets::pause_bars(ui, play_c, 9.0 * squish, theme::text());
+        widgets::pause_bars(ui, play_c, 8.0 * squish, ink);
     } else {
-        widgets::play_triangle(ui, play_c, 10.0 * squish, theme::text());
+        widgets::play_triangle(ui, play_c + vec2(1.5, 0.0), 9.0 * squish, ink);
     }
     if play.clicked() && has_song {
         super::motion::ripple(ui.ctx(), play.id);
         app.actions.push(Action::TogglePlay);
     }
-    let next = button(ui, next_c, "next", crate::tr!("ui-next"));
-    let nk = super::motion::kicked(ui.ctx(), next.id);
-    icon_at(ui, next_c + vec2(6.0 * nk, 0.0), icon::SKIP_FORWARD, 22.0, if has_song { theme::text() } else { theme::text_faint() });
-    if next.clicked() && has_song {
-        super::motion::kick(ui.ctx(), next.id);
-        super::motion::skipped(1);
-        app.next();
-    }
 
-    // The song, between the cover and the buttons (sliding with the cover).
+    // The song, between the cover and the ♡ (sliding with the cover).
     let x0 = art.right() + 12.0;
-    let w = (if has_song { like_c.x } else { play_c.x }) - size / 2.0 - 6.0 - x0;
+    let w = like_c.x - size / 2.0 - 6.0 - x0;
     let ui = &mut song;
     match &track {
         Some(t) => {
-            widgets::title_at(ui, pos2(x0, r.center().y - 19.0), &t.title, t.explicit, theme::semibold(14.5), theme::text(), w);
+            widgets::title_at(ui, pos2(x0, top_cy - 19.0), &t.title, t.explicit, theme::semibold(14.5), theme::text(), w);
             let artists = t.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
-            text_at(ui, pos2(x0, r.center().y + 2.0), &artists, theme::regular(13.0), theme::text_dim(), w);
+            text_at(ui, pos2(x0, top_cy + 2.0), &artists, theme::regular(13.0), theme::text_dim(), w);
         }
         None => {
-            text_at(ui, pos2(x0, r.center().y - 9.0), crate::tr!("player-nothing-playing"), theme::regular(14.0), theme::text_dim(), w);
+            text_at(ui, pos2(x0, top_cy - 9.0), crate::tr!("player-nothing-playing"), theme::regular(14.0), theme::text_dim(), w);
         }
     }
 }
