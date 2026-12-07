@@ -736,6 +736,14 @@ struct GlassGl {
 
 static GLASS: OnceLock<Mutex<Option<GlassGl>>> = OnceLock::new();
 static GLASS_ON: AtomicBool = AtomicBool::new(true);
+/// Frosted panels drawn since the frame meter last asked (see [`take_frosted`]).
+static FROSTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How many panels were frosted since the last call: each one copies the screen mid-frame,
+/// which phones' graphics chips pay for. For the frame meter.
+pub fn take_frosted() -> u32 {
+    FROSTED.swap(0, Ordering::Relaxed)
+}
 
 /// Settings › Appearance: frosted panels on or off.
 pub fn set_glass_on(on: bool) {
@@ -838,6 +846,7 @@ fn frost_with(painter: &egui::Painter, rect: egui::Rect, f: Frost, bright: f32, 
     if f.opacity <= 0.0 || f.look[0] <= 0.0 || !glass_ready() {
         return;
     }
+    FROSTED.fetch_add(1, Ordering::Relaxed);
     let cb = eframe::egui_glow::CallbackFn::new(move |info, painter| {
         let gl = painter.gl();
         let Some(lock) = GLASS.get() else { return };

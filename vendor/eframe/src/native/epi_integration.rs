@@ -145,6 +145,20 @@ pub fn frame_clock(beginning: Instant) -> f64 {
     now
 }
 
+/// ytm-rs: what the last frame's CPU time went on, in seconds: building the UI (the app's
+/// `update`), tessellating it into triangles, and the GL calls that draw them (textures
+/// uploaded and frosted panels included). Zero before the first frame. OpenGL only.
+pub fn frame_split() -> [f32; 3] {
+    FRAME_SPLIT.each_ref().map(|a| f32::from_bits(a.load(std::sync::atomic::Ordering::Relaxed)))
+}
+
+static FRAME_SPLIT: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
+
+#[cfg_attr(not(feature = "glow"), allow(dead_code))]
+pub(crate) fn set_frame_split(part: usize, since: std::time::Instant) {
+    FRAME_SPLIT[part].store(since.elapsed().as_secs_f32().to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn create_storage(_app_name: &str) -> Option<Box<dyn epi::Storage>> {
     #[cfg(feature = "persistence")]
     if let Some(storage) = super::file_storage::FileStorage::from_app_id(_app_name) {

@@ -809,9 +809,11 @@ impl GlowWinitRunning<'_> {
         // The update function, which could call immediate viewports,
         // so make sure we don't hold any locks here required by the immediate viewports rendeer.
 
+        let build = Instant::now();
         let full_output =
             self.integration
                 .update(self.app.as_mut(), viewport_ui_cb.as_deref(), raw_input);
+        super::epi_integration::set_frame_split(0, build);
 
         // ------------------------------------------------------------
 
@@ -858,7 +860,9 @@ impl GlowWinitRunning<'_> {
         egui_winit.handle_platform_output_with_event_loop(&window, event_loop, platform_output);
 
         if is_visible {
+            let shapes_at = Instant::now();
             let clipped_primitives = integration.egui_ctx.tessellate(shapes, pixels_per_point);
+            super::epi_integration::set_frame_split(1, shapes_at);
 
             {
                 // We may need to switch contexts again, because of immediate viewports:
@@ -875,6 +879,7 @@ impl GlowWinitRunning<'_> {
 
             let screen_size_in_pixels: [u32; 2] = window.inner_size().into();
 
+            let draw = Instant::now();
             if !clear_before_update {
                 painter.clear(screen_size_in_pixels, clear_color);
             }
@@ -885,6 +890,7 @@ impl GlowWinitRunning<'_> {
                 &clipped_primitives,
                 pending_deltas,
             );
+            super::epi_integration::set_frame_split(2, draw);
 
             {
                 let mut screenshot_callbacks = Vec::new();

@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+pub mod hint;
 pub mod media;
 
 use android_activity::AndroidApp;

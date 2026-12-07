@@ -1,6 +1,8 @@
 //! A frame meter (Android: Settings › Appearance › Show frame stats): how long each frame
 //! took the CPU, how far apart frames came, and a graph of the last couple of seconds, at
-//! the top of the screen. For telling a slow frame from a missed one on a real phone.
+//! the top of the screen. For telling a slow frame from a missed one on a real phone, and
+//! which part of a slow frame is slow: building the UI, turning it into triangles, or
+//! drawing them (frosted panels counted, as each one copies the screen mid-frame).
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -21,10 +23,19 @@ pub fn set(on: bool) {
     ON.store(on, Ordering::Relaxed);
 }
 
-/// The last frames: (time since the one before, ms; its CPU time, ms).
+/// A frame, in ms: the time since the one before, and its CPU time.
+#[derive(Clone, Copy)]
+struct Frame {
+    gap: f32,
+    cpu: f32,
+    /// Its CPU time spent building the UI, tessellating it and drawing it.
+    split: [f32; 3],
+    frosted: u32,
+}
+
 struct Stats {
     last: Option<Instant>,
-    frames: VecDeque<(f32, f32)>,
+    frames: VecDeque<Frame>,
 }
 
 static STATS: Mutex<Stats> = Mutex::new(Stats { last: None, frames: VecDeque::new() });
@@ -32,18 +43,20 @@ static STATS: Mutex<Stats> = Mutex::new(Stats { last: None, frames: VecDeque::ne
 const KEEP: usize = 240;
 
 pub fn hud(ctx: &egui::Context, frame: &eframe::Frame) {
+    let frosted = crate::shader::take_frosted();
     if !on() {
         STATS.lock().unwrap().last = None;
         return;
     }
     let cpu = frame.info().cpu_usage.unwrap_or(0.0) * 1000.0;
+    let split = eframe::frame_split().map(|s| s * 1000.0);
     let mut s = STATS.lock().unwrap();
     let now = Instant::now();
     if let Some(last) = s.last {
         let gap = now.duration_since(last).as_secs_f32() * 1000.0;
         // A long pause (nothing moving, nothing drawn) isn't a slow frame.
         if gap < 250.0 {
-            s.frames.push_back((gap, cpu));
+            s.frames.push_back(Frame { gap, cpu, split, frosted });
             while s.frames.len() > KEEP {
                 s.frames.pop_front();
             }
@@ -54,8 +67,14 @@ pub fn hud(ctx: &egui::Context, frame: &eframe::Frame) {
         return;
     }
     let n = s.frames.len() as f32;
-    let gaps: Vec<f32> = s.frames.iter().map(|f| f.0).collect();
-    let cpus: Vec<f32> = s.frames.iter().map(|f| f.1).collect();
+    let gaps: Vec<f32> = s.frames.iter().map(|f| f.gap).collect();
+    let cpus: Vec<f32> = s.frames.iter().map(|f| f.cpu).collect();
+    let part = |i: usize| s.frames.iter().map(|f| f.split[i]).sum::<f32>() / n;
+    let frosted = s.frames.iter().map(|f| f.frosted).max().unwrap_or(0);
+    #[cfg(target_os = "android")]
+    let boost = if crate::android::hint::active() { "on" } else { "off" };
+    #[cfg(not(target_os = "android"))]
+    let boost = "-";
     let avg_gap = gaps.iter().sum::<f32>() / n;
     let mut sorted = gaps.clone();
     sorted.sort_by(|a, b| a.total_cmp(b));
@@ -67,20 +86,21 @@ pub fn hud(ctx: &egui::Context, frame: &eframe::Frame) {
     let late = gaps.iter().filter(|&&g| g > refresh * 1.5).count();
 
     let screen = ctx.content_rect();
-    let r = Rect::from_min_size(pos2(screen.left() + 8.0, screen.top() + 4.0), vec2((screen.width() - 16.0).min(360.0), 92.0));
+    let r = Rect::from_min_size(pos2(screen.left() + 8.0, screen.top() + 4.0), vec2((screen.width() - 16.0).min(360.0), 108.0));
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("perf-hud")));
     painter.rect_filled(r, 10.0, Color32::from_black_alpha(200));
     let font = theme::regular(12.0);
     let lines = [
         format!("{:.0} fps   gap avg {:.1} ms   p95 {:.1} ms", 1000.0 / avg_gap.max(0.1), avg_gap, p95),
         format!("CPU avg {:.1} ms   max {:.1} ms   late {}/{}", avg_cpu, max_cpu, late, gaps.len()),
+        format!("ui {:.1}  shapes {:.1}  draw {:.1} ms  frost {}  boost {}", part(0), part(1), part(2), frosted, boost),
     ];
     for (i, l) in lines.iter().enumerate() {
         painter.text(pos2(r.left() + 10.0, r.top() + 8.0 + i as f32 * 16.0), egui::Align2::LEFT_TOP, l, font.clone(), Color32::WHITE);
     }
     // The graph: a bar a frame, its gap (green on time, yellow a refresh late, red worse),
     // and its CPU time as a white tick; lines at 8.3 and 16.7 ms.
-    let g = Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 44.0), pos2(r.right() - 10.0, r.bottom() - 8.0));
+    let g = Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 60.0), pos2(r.right() - 10.0, r.bottom() - 8.0));
     let scale = g.height() / 34.0;
     for ms in [8.33, 16.67] {
         let y = g.bottom() - ms * scale;
@@ -88,7 +108,7 @@ pub fn hud(ctx: &egui::Context, frame: &eframe::Frame) {
     }
     let bw = g.width() / KEEP as f32;
     let start = KEEP - s.frames.len();
-    for (i, &(gap, cpu)) in s.frames.iter().enumerate() {
+    for (i, &Frame { gap, cpu, .. }) in s.frames.iter().enumerate() {
         let x = g.left() + (start + i) as f32 * bw;
         let col = if gap <= refresh * 1.5 {
             Color32::from_rgb(80, 200, 120)

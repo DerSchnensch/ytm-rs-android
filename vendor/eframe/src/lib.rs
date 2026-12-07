@@ -193,6 +193,11 @@ mod native;
 #[cfg(target_os = "macos")]
 pub use native::macos::WindowChromeMetrics;
 
+/// ytm-rs: where the last frame's CPU time went (see its docs).
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(feature = "glow", feature = "wgpu_no_default_features"))]
+pub use native::epi_integration::frame_split;
+
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(any(feature = "glow", feature = "wgpu_no_default_features"))]
 pub use native::run::EframeWinitApplication;

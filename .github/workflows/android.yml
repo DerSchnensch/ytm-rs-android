@@ -17,9 +17,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: never
-  # Faster CI builds than the desktop release profile (fat LTO, one codegen unit).
-  CARGO_PROFILE_RELEASE_LTO: thin
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  # The release profile as Cargo.toml has it (fat LTO, one codegen unit), as the desktop
+  # builds: slower to build, but each frame takes the phone less time.
   API: "26"
 
 jobs:

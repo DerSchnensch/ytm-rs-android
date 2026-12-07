@@ -2592,6 +2592,9 @@ impl eframe::App for App {
 
         // The phone's drawer of pages, over everything but now playing's own menus.
         phone::drawer(self, &ctx);
+        // Android: tell it how long this frame's work took, so the CPU keeps up (see hint.rs).
+        #[cfg(target_os = "android")]
+        crate::android::hint::frame(_frame.info().cpu_usage);
         perf::hud(&ctx, _frame);
         if dev_var("YTM_THEME_TOUR").is_some() {
             self.theme_tour(&ctx, now);
