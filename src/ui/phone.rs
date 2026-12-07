@@ -1,8 +1,8 @@
-//! The phone layout (Android, a narrow upright screen): as YouTube Music's and Spotify's
-//! phone apps. No sidebar: tabs along the bottom (Home, Explore, Library, Settings)
-//! instead; a slim player bar above them (the cover, the song, ♡ ▶ ⏭, a line for how
-//! far in it is; a tap opens now playing); and the top bar keeps back, search and the
-//! account. A tablet, or the phone on its side, keeps the full layout.
+//! The phone layout (Android, a narrow upright screen). No sidebar: a ☰ button at the top
+//! left opens a drawer with the pages (Home, Explore, Library, Listen together,
+//! Settings), sliding in from the left; the bottom is only the player (the song, ♡, and
+//! every control; a tap opens now playing). A tablet, or the phone on its side, keeps
+//! the full layout.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,11 +13,125 @@ use super::{Action, App, LibTab, Page, Repeat};
 use crate::theme::{self, icon};
 
 static ON: AtomicBool = AtomicBool::new(false);
+/// Whether the drawer with the pages is open (or opening).
+static DRAWER: AtomicBool = AtomicBool::new(false);
+
+pub fn drawer_open() -> bool {
+    DRAWER.load(Ordering::Relaxed)
+}
+
+pub fn set_drawer(open: bool) {
+    DRAWER.store(open, Ordering::Relaxed);
+}
+
+/// The ☰ button at the top left, in place of back (Android's own back gesture goes back).
+pub fn menu_button(ui: &mut Ui) {
+    let (r, resp) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::click());
+    let resp = named(resp, "Menu");
+    let press = super::motion::spring(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.85 } else { 1.0 });
+    let c = r.center();
+    let w = 20.0 * press;
+    let stroke = egui::Stroke::new(2.2, theme::text());
+    for dy in [-6.5, 0.0, 6.5] {
+        let y = c.y + dy * press;
+        ui.painter().line_segment([pos2(c.x - w / 2.0, y), pos2(c.x + w / 2.0, y)], stroke);
+    }
+    if resp.clicked() {
+        set_drawer(!drawer_open());
+    }
+}
+
+/// The drawer: the pages, sliding in from the left over a dimmed page; a tap beside it,
+/// a swipe back to the left, or Android's back closes it.
+pub fn drawer(app: &mut App, ctx: &egui::Context) {
+    let open = drawer_open() && on();
+    let t = super::motion::spring_with(ctx, egui::Id::unique("phone-drawer"), if open { 1.0 } else { 0.0 }, 260.0, 30.0).clamp(0.0, 1.05);
+    if t <= 0.002 && !open {
+        return;
+    }
+    let screen = ctx.content_rect();
+    let full = super::shell::bleed(screen);
+    let w = (screen.width() * 0.8).min(320.0);
+    // Dragged back to the left by a finger, it follows.
+    let drag_id = egui::Id::unique("phone-drawer-drag");
+    let drag: f32 = ctx.data(|d| d.get_temp(drag_id)).unwrap_or(0.0);
+    let shown = (t - drag / w).clamp(0.0, 1.05);
+    let x = full.left() - w + w * shown;
+    egui::Area::new(egui::Id::unique("phone-drawer-area"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(full.min)
+        .show(ctx, |ui| {
+            ui.set_clip_rect(full);
+            // The page behind, dimmed; a tap on it closes the drawer.
+            let scrim = ui.interact(full, egui::Id::unique("phone-drawer-scrim"), Sense::click_and_drag());
+            ui.painter().rect_filled(full, 0.0, theme::shade(0.55 * shown.min(1.0)));
+            if scrim.clicked() {
+                set_drawer(false);
+            }
+            let panel = Rect::from_min_max(pos2(x, full.top()), pos2(x + w, full.bottom()));
+            let swipe = ui.interact(panel, egui::Id::unique("phone-drawer-panel"), Sense::drag());
+            for r in [&scrim, &swipe] {
+                if r.dragged() {
+                    let dx = r.drag_delta().x;
+                    ctx.data_mut(|d| d.insert_temp(drag_id, (drag - dx).clamp(0.0, w)));
+                }
+            }
+            if scrim.drag_stopped() || swipe.drag_stopped() {
+                // Past a third of the way, or flicked left: closed. Else it springs back.
+                let vel = ctx.input(|i| i.pointer.velocity().x);
+                if drag > w / 3.0 || vel < -400.0 {
+                    set_drawer(false);
+                    // It carries on from where the finger left it.
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("phone-drawer"), (shown.min(1.0), 0.0f32)));
+                }
+                ctx.data_mut(|d| d.insert_temp(drag_id, 0.0f32));
+            }
+            ui.painter().rect_filled(panel, egui::CornerRadius { nw: 0, sw: 0, ne: 22, se: 22 }, theme::lerp_color(theme::bg(), egui::Color32::BLACK, 0.15));
+            // The app's name, then the pages.
+            let left = panel.left() + 24.0;
+            let mut y = screen.top() + 28.0;
+            text_at(ui, pos2(left, y), "ytm-rs", theme::bold(26.0), theme::text(), w - 48.0);
+            y += 58.0;
+            let p = app.page.clone();
+            let settings = app.settings_open;
+            let items: [(char, &str, Page, bool); 5] = [
+                (icon::HOUSE, crate::tr!("settings-home"), Page::Home, !settings && p == Page::Home),
+                (icon::COMPASS, crate::tr!("nav-explore"), Page::Explore, !settings && matches!(p, Page::Explore | Page::Mood(_))),
+                (icon::LIBRARY, crate::tr!("nav-library"), Page::Library(LibTab::Playlists), !settings && matches!(p, Page::Library(_))),
+                (icon::USERS, crate::tr!("nav-listen-together"), Page::Jam, !settings && p == Page::Jam),
+                (icon::SETTINGS, crate::tr!("settings-title"), Page::Settings, settings),
+            ];
+            let accent = app.accent_color();
+            for (i, (glyph, label, page, selected)) in items.into_iter().enumerate() {
+                // Each row comes in a little after the one above.
+                let lag = (shown * 1.25 - i as f32 * 0.05).clamp(0.0, 1.0);
+                let row = Rect::from_min_size(pos2(panel.left() + 12.0, y), vec2(w - 24.0, 52.0)).translate(vec2(-18.0 * (1.0 - lag), 0.0));
+                let resp = named(ui.interact(row, ui.id().with(("phone-drawer-item", i)), Sense::click()), label);
+                let press = super::motion::spring(ctx, resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.96 } else { 1.0 });
+                let row = Rect::from_center_size(row.center(), row.size() * press);
+                let mut c = ui.new_child(egui::UiBuilder::new().max_rect(full));
+                c.multiply_opacity(lag);
+                if selected {
+                    c.painter().rect_filled(row, 14.0, theme::glass(0.12));
+                } else if resp.is_pointer_button_down_on() {
+                    c.painter().rect_filled(row, 14.0, theme::glass(0.06));
+                }
+                icon_at(&c, pos2(row.left() + 26.0, row.center().y), glyph, 22.0, if selected { accent } else { theme::text_dim() });
+                text_at(&c, pos2(row.left() + 54.0, row.center().y - 10.0), label, if selected { theme::semibold(16.5) } else { theme::regular(16.5) }, if selected { theme::text() } else { theme::text_dim() }, row.width() - 64.0);
+                if resp.clicked() {
+                    app.actions.push(Action::Go(page));
+                    set_drawer(false);
+                }
+                y += 56.0;
+            }
+        });
+    if open || t > 0.002 {
+        ctx.request_repaint();
+    }
+}
 
 /// The phone layout's player bar height, points.
-pub const BAR_H: f32 = 118.0;
-/// The tabs' height, points.
-pub const TABS_H: f32 = 58.0;
+pub const BAR_H: f32 = 108.0;
 
 /// Whether the phone layout is on (as last worked out).
 pub fn on() -> bool {
@@ -30,44 +144,6 @@ pub fn update(ctx: &egui::Context) {
     let size = ctx.content_rect().size() * ctx.zoom_factor();
     let phone = cfg!(target_os = "android") && size.x > 0.0 && size.x < 600.0 && size.y > size.x;
     ON.store(phone, Ordering::Relaxed);
-}
-
-/// The tabs along the bottom.
-pub fn tabs(app: &mut App, ui: &mut Ui) {
-    let r = ui.max_rect();
-    let p = app.page.clone();
-    let settings = app.settings_open;
-    let items: [(char, &str, Page, bool); 4] = [
-        (icon::HOUSE, crate::tr!("settings-home"), Page::Home, !settings && p == Page::Home),
-        (icon::COMPASS, crate::tr!("nav-explore"), Page::Explore, !settings && matches!(p, Page::Explore | Page::Mood(_))),
-        (icon::LIBRARY, crate::tr!("nav-library"), Page::Library(LibTab::Playlists), !settings && matches!(p, Page::Library(_))),
-        (icon::SETTINGS, crate::tr!("settings-title"), Page::Settings, settings),
-    ];
-    let w = r.width() / items.len() as f32;
-    // A pill behind the chosen tab's icon, sliding over to the next one chosen.
-    if let Some(sel) = items.iter().position(|it| it.3) {
-        let x = super::motion::spring_with(ui.ctx(), ui.id().with("phone-tab-pill"), sel as f32, 300.0, 26.0);
-        let c = pos2(r.left() + (x + 0.5) * w, r.top() + 20.0);
-        ui.painter().rect_filled(Rect::from_center_size(c, vec2(56.0, 30.0)), 15.0, theme::glass(0.12));
-    }
-    for (i, (glyph, label, page, selected)) in items.into_iter().enumerate() {
-        let cell = Rect::from_min_size(pos2(r.left() + i as f32 * w, r.top()), vec2(w, r.height()));
-        let resp = named(ui.interact(cell, ui.scope_id().with(("phone-tab", i)), Sense::click()), label);
-        let fg = if selected { theme::text() } else { theme::text_dim() };
-        // The icon tapped bounces.
-        let kid = resp.id.with("kick");
-        if resp.clicked() {
-            super::motion::kick(ui.ctx(), kid);
-        }
-        let k = super::motion::kicked(ui.ctx(), kid);
-        icon_at(ui, pos2(cell.center().x, cell.top() + 20.0 - 4.0 * k), glyph, 21.0 * (1.0 + 0.15 * k), fg);
-        let font = if selected { theme::semibold(11.5) } else { theme::regular(11.5) };
-        let g = ui.painter().layout_no_wrap(label.to_owned(), font, fg);
-        ui.painter().galley(pos2(cell.center().x - g.size().x / 2.0, cell.top() + 36.0), g, fg);
-        if resp.clicked() {
-            app.actions.push(Action::Go(page));
-        }
-    }
 }
 
 /// The slim player bar.
@@ -106,8 +182,8 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
 
     // Two rows: the song (cover, title, ♡) on top, the controls centred below.
     let pad = 12.0;
-    let top_cy = r.top() + 32.0;
-    let ctl_cy = r.bottom() - 30.0;
+    let top_cy = r.top() + 30.0;
+    let ctl_cy = r.bottom() - 28.0;
     let art = Rect::from_min_size(pos2(r.left() + pad, top_cy - 22.0), vec2(44.0, 44.0));
     {
     let ui = &mut song;
@@ -200,7 +276,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     let play = button(ui, play_c, "play", if app.playing() { crate::tr!("ui-pause") } else { crate::tr!("ui-play") });
     let squish = super::motion::spring(ui.ctx(), play.id.with("spring"), if play.is_pointer_button_down_on() { 0.82 } else { 1.0 });
     super::motion::paint_ripple(ui, play.id, play_c, 22.0, theme::text());
-    ui.painter().circle_filled(play_c, 22.0 * squish, if has_song { theme::text() } else { theme::text_faint() });
+    ui.painter().circle_filled(play_c, 21.0 * squish, if has_song { theme::text() } else { theme::text_faint() });
     let ink = theme::bg();
     if app.buffering {
         let a = now as f32 * 6.0;

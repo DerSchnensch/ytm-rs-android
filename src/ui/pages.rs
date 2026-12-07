@@ -2138,7 +2138,7 @@ pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
     FILTER.set(SettingsFilter { words, ..Default::default() });
     let narrow = region.width() < SETTINGS_NARROW;
     // Clear of the window's own buttons, which stay over it.
-    let top = if super::titlebar::custom() || cfg!(target_os = "macos") { 44.0 } else { 16.0 };
+    let top = if super::phone::on() { 0.0 } else if super::titlebar::custom() || cfg!(target_os = "macos") { 44.0 } else { 16.0 };
     let sheet = if narrow {
         region.with_min_y(region.top() + top)
     } else {
@@ -3345,6 +3345,13 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
                 let mut on = crate::android::status_bar_shown();
                 if toggle(ui, &mut on, "Show status bar").changed() {
                     crate::android::set_status_bar_shown(on);
+                }
+            });
+            divider(ui);
+            setting_row(ui, "Show frame stats", Some("A meter at the top of the screen: frames per second, how long each frame takes, and how many come late. For finding what makes scrolling stutter."), |ui| {
+                let mut on = super::perf::on();
+                if toggle(ui, &mut on, "Show frame stats").changed() {
+                    super::perf::set(on);
                 }
             });
             divider(ui);
@@ -4940,6 +4947,9 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
     if !filter_show(ui, &format!("{title} {}", desc.unwrap_or_default())) {
         return None;
     }
+    if super::phone::on() {
+        return Some(setting_row_phone(ui, title, desc, control));
+    }
     let w = ui.available_width();
     // A control wider than its room (a long button label, in some languages) takes
     // more, as wide as it was last frame, so the text never runs under it.
@@ -4972,6 +4982,45 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
         ui.ctx().request_repaint();
     }
     Some(row)
+}
+
+/// A settings row on a phone: a switch stays at the right of the words; anything wider (a
+/// dropdown, buttons, a slider) goes on its own line under them, the whole width, so
+/// nothing runs over the words. Larger words, and the description in full.
+fn setting_row_phone(ui: &mut Ui, title: &str, desc: Option<&str>, control: impl FnOnce(&mut Ui)) -> egui::Response {
+    let key = ui.scope_id().with(("setting-control-phone", title));
+    let last: Option<f32> = ui.data(|d| d.get_temp(key));
+    // Until it's been drawn once, a control is taken to be wide.
+    let beside = last.is_some_and(|u| u <= 72.0);
+    let w = ui.available_width();
+    let ctl_w = last.unwrap_or(0.0);
+    let text_w = if beside { (w - ctl_w - 16.0).max(120.0) } else { w };
+    let title_g = widgets::galley_wrapped(ui, title, theme::semibold(16.0), theme::text(), text_w, 2);
+    let desc_g = desc.map(|d| widgets::galley_wrapped(ui, d, theme::regular(13.5), theme::text_dim(), text_w, 8));
+    let text_h = title_g.size().y + desc_g.as_ref().map_or(0.0, |g| g.size().y + 4.0);
+    let ctl_h = 46.0;
+    let h = if beside { (text_h + 28.0).max(62.0) } else { text_h + 28.0 + ctl_h + 10.0 };
+    let (rect, row) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    let fade = if ui.is_enabled() { 1.0 } else { 0.45 };
+    let top = if beside { rect.center().y - text_h / 2.0 } else { rect.top() + 14.0 };
+    widgets::galley_tipped(ui, pos2(rect.left(), top), title_g.clone(), theme::with_alpha(theme::text(), fade), title);
+    if let (Some(d), Some(g)) = (desc, desc_g) {
+        widgets::galley_tipped(ui, pos2(rect.left(), top + title_g.size().y + 4.0), g, theme::with_alpha(theme::text_dim(), fade), d);
+    }
+    let ctl = if beside {
+        Rect::from_min_max(pos2(rect.right() - ctl_w.max(44.0) - 4.0, rect.top()), rect.max)
+    } else {
+        Rect::from_min_size(pos2(rect.left(), top + text_h + 10.0), vec2(w, ctl_h))
+    };
+    let layout = if beside { egui::Layout::right_to_left(egui::Align::Center) } else { egui::Layout::left_to_right(egui::Align::Center) };
+    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ctl).layout(layout));
+    control(&mut cui);
+    let used = cui.min_rect().width();
+    if last.is_none_or(|l| (l - used).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(key, used));
+        ui.ctx().request_repaint();
+    }
+    row
 }
 
 pub(super) fn divider(ui: &mut Ui) {

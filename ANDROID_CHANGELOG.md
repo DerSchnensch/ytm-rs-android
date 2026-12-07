@@ -2,6 +2,24 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.0] - 2026-12-07
+
+### ☰ menu instead of bottom tabs (phones)
+- Home, Explore, Library, Listen together and Settings moved into a drawer that slides in from the left when you tap ☰ at the top left (where the back arrow was; Android's back gesture still goes back).
+- The drawer's rows slide in one after another, the page behind dims, and a tap beside it, a swipe to the left, or the back gesture closes it.
+- The bottom of the screen is now only the player, a little slimmer than before.
+
+### Settings on phones
+- Rows no longer overlap: switches stay on the right, while dropdowns, buttons and sliders get their own line under the title and description.
+- Larger titles and descriptions, shown in full instead of cut off.
+- Settings uses the whole height of the screen and no longer covers the player.
+
+### Now playing transition
+- The cover that slides up now sits exactly where the real one appears, so the hand-over at the end of the slide no longer jumps.
+
+### Frame stats
+- Settings › Appearance › Show frame stats: a small meter at the top of the screen with frames per second, how long each frame takes and how many come late, to pin down what makes scrolling stutter.
+
 ## [1.0.3] - 2026-12-07
 
 ### Smooth motion

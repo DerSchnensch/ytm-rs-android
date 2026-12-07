@@ -104,6 +104,7 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
                 phone_preview(app, ui, area, 1.0 - body_in);
             }
             if body_in > 0.0 {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("np-body-area"), area));
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
                 child.multiply_opacity(body_in);
                 body(app, &mut child, now);
@@ -120,17 +121,23 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
 /// and the song, cheap to draw every frame of the slide.
 fn phone_preview(app: &App, ui: &mut Ui, area: Rect, alpha: f32) {
     let Some(track) = app.current() else { return };
-    let side = (area.width() - 64.0).min(area.height() * 0.42).max(120.0);
-    let art = Rect::from_center_size(pos2(area.center().x, area.top() + 72.0 + side / 2.0), vec2(side, side));
+    // Where the cover was last time now playing showed, so what slides up lines up with
+    // what fades in; a guess the first time.
+    let art = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique("np-art-rel"))).map(|r| r.translate(area.min.to_vec2())).unwrap_or_else(|| {
+        let side = (area.width() - 64.0).min(area.height() * 0.42).max(120.0);
+        Rect::from_center_size(pos2(area.center().x, area.top() + 120.0 + side / 2.0), vec2(side, side))
+    });
+    let np = &app.look().now_playing;
+    let (title_px, artist_px) = (np.title_px, np.artist_px);
     let mut p = ui.new_child(egui::UiBuilder::new().max_rect(area));
     p.multiply_opacity(alpha);
     widgets::paint_cover(&mut p, art, &track.thumbs, 12.0, 1.0);
     let w = area.width() - 48.0;
-    let title = widgets::galley(&p, &track.title, theme::bold(24.0), Color32::WHITE, w);
-    widgets::title_at(&mut p, pos2(area.center().x - title.size().x / 2.0, art.bottom() + 22.0), &track.title, track.explicit, theme::bold(24.0), Color32::WHITE, w);
+    let title = widgets::galley(&p, &track.title, theme::bold(title_px), Color32::WHITE, w);
+    widgets::title_at(&mut p, pos2(area.center().x - title.size().x / 2.0, art.bottom() + 22.0), &track.title, track.explicit, theme::bold(title_px), Color32::WHITE, w);
     let line = track.artist_line();
-    let artist = widgets::galley(&p, &line, theme::regular(16.0), Color32::WHITE, w);
-    text_at(&p, pos2(area.center().x - artist.size().x / 2.0, art.bottom() + 58.0), &line, theme::regular(16.0), theme::text_dim(), w);
+    let artist = widgets::galley(&p, &line, theme::regular(artist_px), Color32::WHITE, w);
+    text_at(&p, pos2(area.center().x - artist.size().x / 2.0, art.bottom() + 22.0 + title_px * 1.4), &line, theme::regular(artist_px), theme::text_dim(), w);
 }
 
 /// Phones: now playing's top, roomy. The close arrow on the left, ⋯ on the right (the
@@ -1357,6 +1364,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     let breathe = super::motion::spring_with(ui.ctx(), egui::Id::unique("np-cover-breathe"), if app.playing() || app.buffering { 1.0 } else { 0.9 }, 170.0, 17.0);
     let (slide, _) = super::motion::song_slide(ui.ctx(), egui::Id::unique("np-cover-slide"), &track.id, side * 0.18);
     let art = Rect::from_center_size(art.center() + vec2(slide, 0.0), art.size() * breathe);
+    // Where it is in now playing, for the phone's preview to slide up at the same place.
+    if let Some(area) = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique("np-body-area"))) {
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("np-art-rel"), art.translate(-area.min.to_vec2())));
+    }
     if cs.open_fade {
         ui.multiply_opacity(opened.clamp(0.0, 1.0));
     }

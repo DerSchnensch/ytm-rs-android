@@ -19,7 +19,7 @@
 | | Original ytm-rs (desktop) | This build (Android) |
 |---|---|---|
 | **Runs on** | Windows, macOS, Linux | Android 8.0+ (arm64), natively, with the same Rust and egui app, not a web wrapper |
-| **Layout** | Sidebar, desktop window | Phone layout like Spotify's (bottom tabs, slim player bar, shelves that fit the screen). Tablets keep the full layout |
+| **Layout** | Sidebar, desktop window | Phone layout: ☰ drawer for the pages, the player with every control at the bottom, shelves that fit the screen. Tablets keep the full layout |
 | **Sign-in** | Desktop sign-in window | Google sign-in in the app |
 | **Media controls** | OS media keys and tray | Android media panel, lock screen and notification, earbuds and Bluetooth, all kept in sync |
 | **Mini player** | Window mini player | Floating player over other apps: drag, freely resize (strip, two-row or card), cover opens the app, ✕ quits, can show by itself when you leave the app |

@@ -1214,12 +1214,14 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         }
         #[cfg(target_os = "macos")]
         ui.add_space((36.0 + ui.spacing().item_spacing.x) * sidebar_collapse(app, ui.ctx()));
-        let back = icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false);
-        if back.clicked() {
+        // The phone layout: ☰ (the pages' drawer) in back's place; Android's own back goes
+        // back. Then the search box.
+        let phone = super::phone::on();
+        if phone {
+            super::phone::menu_button(ui);
+        } else if icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false).clicked() {
             app.nav_back(ui.ctx());
         }
-        // The phone layout keeps back (with Android's own back too) and the search box.
-        let phone = super::phone::on();
         if !phone && icon_button(ui, icon::CHEVRON_RIGHT, 20.0, crate::tr!("nav-forward"), false).clicked() {
             app.nav_forward();
         }

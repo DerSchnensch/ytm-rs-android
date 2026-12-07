@@ -25,6 +25,7 @@ mod lists;
 mod lyric_prefs;
 mod mini;
 mod motion;
+mod perf;
 mod phone;
 mod notes;
 mod presence;
@@ -1635,6 +1636,10 @@ impl App {
             self.actions.push(Action::Mini(false));
             return;
         }
+        if phone::drawer_open() {
+            phone::set_drawer(false);
+            return;
+        }
         let covered = self.palette.is_open()
             || self.dialog.is_some()
             || !self.download_confirmations.is_empty()
@@ -2363,15 +2368,6 @@ impl eframe::App for App {
             ctx.set_sublayer(nowplaying::layer(), bar);
             bar
         });
-        // The phone layout's tabs, along the very bottom, under the player bar.
-        if phone::on() && !self.fullscreen && !covered {
-            egui::Panel::bottom("phone-tabs")
-                .resizable(false)
-                .exact_size(phone::TABS_H)
-                .frame(egui::Frame::new().fill(shell::bar_fill(shell::flat_bar_color(self), look, app_style.bar_alpha.clamp(0.0, 1.0))))
-                .show_separator_line(false)
-                .show(ui, |ui| phone::tabs(self, ui));
-        }
         if !self.fullscreen {
             let pages = theme::set_mode(&ctx, bar_light);
             let floating = look.chrome.player_bar == crate::preset::PlayerBar::Floating && !phone::on();
@@ -2594,6 +2590,9 @@ impl eframe::App for App {
         // Back from the mini player.
         self.mini.fade_in(&ctx, now, shell::base_color(self));
 
+        // The phone's drawer of pages, over everything but now playing's own menus.
+        phone::drawer(self, &ctx);
+        perf::hud(&ctx, _frame);
         if dev_var("YTM_THEME_TOUR").is_some() {
             self.theme_tour(&ctx, now);
         } else {
