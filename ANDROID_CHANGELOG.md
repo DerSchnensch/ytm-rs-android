@@ -8,6 +8,12 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - The app now fills the whole screen, like Spotify: the background (and now playing's) reaches all the way to the top, behind the camera, instead of stopping at a black strip there.
 - The search bar, buttons and text stay just below the camera, where nothing covers them.
 
+### Now playing on phones
+- Opening and closing it is smooth: while it slides, only the backdrop, cover and title move with it. The heavier parts (the video or animated cover, the lyrics) start once it's up and fade in, instead of all starting mid-slide.
+- A roomy top instead of buttons piled on each other: the close arrow on the left, ⋯ on the right, the Song/Video switch between them, and under them a tab bar (Lyrics, Up next, Related) with a pill that slides to the tab you pick. Tap the chosen tab again for just the artwork. The full-screen button is gone on phones, since the app already fills the screen.
+- The song's title uses the whole width under the cover instead of being cut off at the cover's width.
+- Tablets are unchanged.
+
 ## [1.0.1] - 2026-12-07
 
 ### Phone player bar

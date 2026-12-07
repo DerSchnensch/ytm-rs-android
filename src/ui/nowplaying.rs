@@ -95,14 +95,94 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             let mut bg = ui.new_child(egui::UiBuilder::new().max_rect(sheet_b));
             bg.set_clip_rect(shown_b);
             backdrop(app, &mut bg, sheet_b, shown_b, now, behind);
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
-            body(app, &mut child, now);
+            // Phones: while it slides, just the cover and title over the backdrop; what's
+            // costly to start (the video or animated cover's decoder, the lyrics' layout)
+            // waits until it's up, and then fades in over them.
+            let phone = super::phone::on() && !app.fullscreen;
+            let body_in = if phone { theme::anim_bool(ui.ctx(), "np-phone-body-in", t >= 1.0, 0.16) } else { 1.0 };
+            if phone && body_in < 1.0 {
+                phone_preview(app, ui, area, 1.0 - body_in);
+            }
+            if body_in > 0.0 {
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+                child.multiply_opacity(body_in);
+                body(app, &mut child, now);
+            }
             // A finger swiping down it closes it, as on the bar; not one dragging the
             // lyrics, the seek line or the window. After `body`, so those drags are known.
             if t >= 1.0 {
                 super::bar_swipe::swipe(app, ctx, rect, "now-playing", Some(sheet_id));
             }
         });
+}
+
+/// Phones: what slides up with the sheet in place of the whole of now playing, the cover
+/// and the song, cheap to draw every frame of the slide.
+fn phone_preview(app: &App, ui: &mut Ui, area: Rect, alpha: f32) {
+    let Some(track) = app.current() else { return };
+    let side = (area.width() - 64.0).min(area.height() * 0.42).max(120.0);
+    let art = Rect::from_center_size(pos2(area.center().x, area.top() + 72.0 + side / 2.0), vec2(side, side));
+    let mut p = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    p.multiply_opacity(alpha);
+    widgets::paint_cover(&mut p, art, &track.thumbs, 12.0, 1.0);
+    let w = area.width() - 48.0;
+    let title = widgets::galley(&p, &track.title, theme::bold(24.0), Color32::WHITE, w);
+    widgets::title_at(&mut p, pos2(area.center().x - title.size().x / 2.0, art.bottom() + 22.0), &track.title, track.explicit, theme::bold(24.0), Color32::WHITE, w);
+    let line = track.artist_line();
+    let artist = widgets::galley(&p, &line, theme::regular(16.0), Color32::WHITE, w);
+    text_at(&p, pos2(area.center().x - artist.size().x / 2.0, art.bottom() + 58.0), &line, theme::regular(16.0), theme::text_dim(), w);
+}
+
+/// Phones: now playing's top, roomy. The close arrow on the left, ⋯ on the right (the
+/// Song/Video switch goes between them), and under them a bar of its tabs (Lyrics, Up
+/// next, Related) with a pill sliding to the one chosen. No full-screen button: the
+/// phone's screen is already all of it.
+#[allow(clippy::too_many_arguments)]
+fn phone_header(app: &mut App, ui: &mut Ui, header: Rect, tabs: Rect, heard: &crate::model::Track, lyrics_menu: bool, no_lyrics: bool) {
+    let mut hui = ui.new_child(egui::UiBuilder::new().scope_id(egui::Id::unique("np-header")).max_rect(header.shrink2(vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    if icon_button(&mut hui, icon::CHEVRON_DOWN, 24.0, crate::tr!("ui-close-now-playing"), false).clicked() {
+        app.np_open = false;
+    }
+    hui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        options_menu(app, ui, heard, lyrics_menu, false);
+    });
+
+    if !app.show_comments && app.np_tab == NpTab::Comments {
+        app.np_tab = NpTab::Art;
+    }
+    let mut items = vec![(crate::tr!("settings-lyrics"), NpTab::Lyrics, !no_lyrics), (crate::tr!("ui-up-next"), NpTab::UpNext, true), (crate::tr!("player-related"), NpTab::Related, true)];
+    if app.show_comments {
+        items.push((crate::tr!("player-comments"), NpTab::Comments, true));
+    }
+    let bar = Rect::from_center_size(tabs.center(), vec2((tabs.width() - 32.0).min(460.0), 40.0));
+    let cell_w = bar.width() / items.len() as f32;
+    let painter = ui.painter();
+    painter.rect_filled(bar, 20.0, theme::with_alpha(Color32::WHITE, 0.08));
+    // The pill: slides to the chosen tab, fades when none is (the artwork alone).
+    let chosen = items.iter().position(|it| it.1 == app.np_tab && it.2);
+    let shown = theme::anim_bool(ui.ctx(), "np-phone-tab-pill-shown", chosen.is_some(), 0.18);
+    let id = egui::Id::unique("np-phone-tab-pill");
+    let last = ui.ctx().data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
+    let at = chosen.unwrap_or(last);
+    ui.ctx().data_mut(|d| d.insert_temp(id, at));
+    let x = super::motion::spring_with(ui.ctx(), id.with("x"), at as f32, 320.0, 28.0);
+    if shown > 0.0 {
+        let pill = Rect::from_min_size(pos2(bar.left() + x * cell_w, bar.top()), vec2(cell_w, bar.height())).shrink(3.0);
+        painter.rect_filled(pill, 17.0, theme::with_alpha(Color32::WHITE, 0.95 * shown));
+    }
+    for (i, (label, tab, enabled)) in items.into_iter().enumerate() {
+        let cell = Rect::from_min_size(pos2(bar.left() + i as f32 * cell_w, bar.top()), vec2(cell_w, bar.height()));
+        let resp = named(ui.interact(cell, ui.scope_id().with(("np-phone-tab", i)), if enabled { Sense::click() } else { Sense::hover() }), label);
+        let on = chosen == Some(i);
+        // Dark on the pill, light off it, crossing over as it arrives.
+        let near = (1.0 - (x - i as f32).abs()).clamp(0.0, 1.0) * shown;
+        let fg = theme::lerp_color(if enabled { theme::text() } else { theme::text_faint() }, Color32::from_rgb(18, 18, 18), near);
+        let press = super::motion::spring(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.92 } else { 1.0 });
+        ui.painter().text(cell.center(), egui::Align2::CENTER_CENTER, label, theme::semibold(14.0 * press), fg);
+        if resp.clicked() {
+            app.np_tab = if on { NpTab::Art } else { tab };
+        }
+    }
 }
 
 /// A full-bleed cover behind the lyrics-only layout (reCover): it's there for the panel.
@@ -322,7 +402,13 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     let area = ui.max_rect();
     let video = app.shown_video().cloned();
     let video_mode = video.is_some();
-    let (header, content) = np_rects(area, app.fullscreen);
+    let (header, mut content) = np_rects(area, app.fullscreen);
+    // Phones: a bar of the tabs under the header, the content below it.
+    let phone_tabs = (super::phone::on() && !app.fullscreen).then(|| {
+        let r = Rect::from_min_size(pos2(area.left(), header.bottom() + 4.0), vec2(area.width(), 44.0));
+        content.min.y = content.min.y.max(r.bottom() + 8.0);
+        r
+    });
     // Decided every frame, a video's too, so what it was is never one from before a resize.
     let wide = content_wide(ui.ctx(), content);
     let video_lyrics = video_mode && look.now_playing.video_lyrics && !app.no_lyrics() && wide;
@@ -370,6 +456,10 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     // standing in for the music video.
     let heard = app.playing_track().cloned().unwrap_or_else(|| track.clone());
     let lyrics_menu = app.np_tab == NpTab::Lyrics && !no_lyrics;
+    if let Some(tabs) = phone_tabs {
+        phone_header(app, ui, header, tabs, &heard, lyrics_menu, no_lyrics);
+        return;
+    }
     // With the app's own title bar these go in the notches. While now playing closes the
     // notch is the page's again (the account button): they don't come back to the header
     // meanwhile.
@@ -1429,7 +1519,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     let [title_px, artist_px] = np.fullscreen_text_px.filter(|_| app.fullscreen).unwrap_or([np.title_px, np.artist_px]);
     let title_card = np.fullscreen_title_card.filter(|_| app.fullscreen).or(np.title_card);
     let pad = title_card.map_or(0.0, |c| c.pad);
-    let w = side.min(col.width()).min(np.title_max_px.unwrap_or(f32::INFINITY)) - pad * 2.0;
+    // Phones: a small cover (lyrics under it) doesn't cut the title short; it gets the
+    // width, centred.
+    let phone_wide = super::phone::on() && side < col.width() - 48.0;
+    let w = if phone_wide { col.width() - 48.0 } else { side.min(col.width()).min(np.title_max_px.unwrap_or(f32::INFINITY)) - pad * 2.0 };
     let joined = title_card.is_some_and(|c| c.attached);
     let title_y = art.bottom().min(col.bottom() - title_px - artist_px - 24.0) + if joined { pad.max(12.0) } else { 22.0 };
     let line = track.artist_line();
@@ -1466,6 +1559,9 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
         // Laid out in the block's alignment.
         let at = |text: &str, font: egui::FontId, ui: &Ui| {
             let g = widgets::galley(ui, text, font, Color32::WHITE, w);
+            if phone_wide {
+                return col.center().x - g.size().x / 2.0;
+            }
             match np.title_align {
                 crate::preset::Align::Left => art.left() + pad,
                 crate::preset::Align::Center => col.center().x - g.size().x / 2.0,
