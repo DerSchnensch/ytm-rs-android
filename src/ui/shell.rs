@@ -212,6 +212,28 @@ pub fn bar_fill(flat: Option<Color32>, look: &crate::preset::Preset, alpha: f32)
     }
 }
 
+/// What a backdrop covers: on Android the whole window, the strip by the camera and
+/// under the system bars included (the pages themselves stay clear of them), so the app
+/// fills the screen edge to edge.
+pub fn bleed(screen: Rect) -> Rect {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::window_rect().map_or(screen, |w| w.union(screen))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        screen
+    }
+}
+
+/// `background`, out to `bleed`'s edges.
+pub fn background_full(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
+    let full = bleed(screen);
+    let mut bg = ui.new_child(egui::UiBuilder::new().max_rect(full));
+    bg.set_clip_rect(full);
+    background(app, &mut bg, full, now);
+}
+
 pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
     use crate::preset::BgMode;
     background_clock(app, now);

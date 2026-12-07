@@ -2330,7 +2330,7 @@ impl eframe::App for App {
             return;
         }
         if layout != mini::Layout::Full {
-            shell::background(self, ui, screen, now);
+            shell::background_full(self, ui, screen, now);
             if layout == mini::Layout::Mini {
                 mini::strip(self, ui, now);
                 titlebar::resize_sides(&ctx);
@@ -2348,7 +2348,7 @@ impl eframe::App for App {
             // Not drawn, but now playing's own backdrop runs on the same clock.
             shell::background_clock(self, now);
         } else {
-            shell::background(self, ui, screen, now);
+            shell::background_full(self, ui, screen, now);
         }
         if !self.fullscreen && !covered {
             // The top of the window, down to the search box's row: what's on it comes after.

@@ -2,6 +2,12 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.0.2] - 2026-12-07
+
+### Edge-to-edge on phones
+- The app now fills the whole screen, like Spotify: the background (and now playing's) reaches all the way to the top, behind the camera, instead of stopping at a black strip there.
+- The search bar, buttons and text stay just below the camera, where nothing covers them.
+
 ## [1.0.1] - 2026-12-07
 
 ### Phone player bar

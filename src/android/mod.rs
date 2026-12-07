@@ -309,8 +309,17 @@ pub fn set_high_refresh_rate(on: bool) {
 /// safe area isn't enough: the app's panels are laid out from the full window.) The bars'
 /// size is asked of the activity twice a second; it changes on a turn, or when they
 /// show or hide.
+/// The whole window, in points, as last seen by `free_area`: backdrops paint all of it,
+/// under the camera's cutout and the system bars too.
+static WINDOW: std::sync::Mutex<Option<egui::Rect>> = std::sync::Mutex::new(None);
+
+pub fn window_rect() -> Option<egui::Rect> {
+    *WINDOW.lock().unwrap()
+}
+
 pub fn free_area(ctx: &egui::Context, window: egui::Rect) -> egui::Rect {
     use std::time::{Duration, Instant};
+    *WINDOW.lock().unwrap() = Some(window);
     static LAST: std::sync::Mutex<Option<(Instant, [i32; 4])>> = std::sync::Mutex::new(None);
     let mut last = LAST.lock().unwrap();
     let px = match *last {

@@ -88,7 +88,13 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             let [pad_x, pad_y] = look.now_playing.fullscreen_padding.filter(|_| app.fullscreen).unwrap_or([32.0, 20.0]);
             let area = rect.shrink2(vec2(pad_x, pad_y));
             let behind = behind_panel(app, ui.ctx(), area, now);
-            backdrop(app, ui, sheet, shown, now, behind);
+            // Its backdrop reaches the window's edges, past the strip by the camera.
+            let full = super::shell::bleed(screen);
+            let sheet_b = Rect::from_min_max(pos2(full.left(), sheet.top() - (screen.top() - full.top())), pos2(full.right(), sheet.bottom() + (full.bottom() - screen.bottom())));
+            let shown_b = sheet_b.intersect(full);
+            let mut bg = ui.new_child(egui::UiBuilder::new().max_rect(sheet_b));
+            bg.set_clip_rect(shown_b);
+            backdrop(app, &mut bg, sheet_b, shown_b, now, behind);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
             body(app, &mut child, now);
             // A finger swiping down it closes it, as on the bar; not one dragging the
