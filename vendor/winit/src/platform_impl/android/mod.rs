@@ -27,6 +27,7 @@ use crate::window::{
 
 mod keycodes;
 mod resample;
+mod vsync;
 
 pub(crate) use crate::cursor::{
     NoCustomCursor as PlatformCustomCursor, NoCustomCursor as PlatformCustomCursorSource,
@@ -146,6 +147,8 @@ pub struct EventLoop<T: 'static> {
     combining_accent: Option<char>,
     /// ytm-rs: the fingers down, for touch resampling (see `resample`), and their devices.
     fingers: std::collections::HashMap<u64, (resample::Finger, i32)>,
+    /// ytm-rs: frames start on vsync (see `vsync`).
+    vsync: vsync::Vsync,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -196,6 +199,7 @@ impl<T: 'static> EventLoop<T> {
             ignore_volume_keys: attributes.ignore_volume_keys,
             combining_accent: None,
             fingers: Default::default(),
+            vsync: vsync::Vsync::new(android_app.create_waker()),
         })
     }
 
@@ -353,10 +357,18 @@ impl<T: 'static> EventLoop<T> {
             }
 
             pending_redraw |= self.redraw_flag.get_and_reset();
-            // ytm-rs: just before a frame, the fingers down move to where they are now
-            // (5 ms ago) though no new sample came, so the frame's move is even too.
-            if pending_redraw && !self.fingers.is_empty() {
-                let now = resample::now_ns();
+            // ytm-rs: with a window to draw in, a frame waits for the next vsync and starts
+            // on it; in the background (no window) it goes at once.
+            let frame_time = if !pending_redraw {
+                None
+            } else if self.android_app.native_window().is_some() {
+                self.vsync.ready()
+            } else {
+                Some(resample::now_ns())
+            };
+            // ytm-rs: just before a frame, the fingers down move to where they were at its
+            // vsync (less 5 ms), though no new sample came, so each frame's move is even.
+            if let Some(now) = frame_time.filter(|_| !self.fingers.is_empty()) {
                 let mut moves = Vec::new();
                 for (&id, (f, device)) in self.fingers.iter_mut() {
                     if let Some(at) = f.at(now) {
@@ -380,7 +392,7 @@ impl<T: 'static> EventLoop<T> {
                     callback(event, self.window_target());
                 }
             }
-            if pending_redraw {
+            if frame_time.is_some() {
                 pending_redraw = false;
                 let event = event::Event::WindowEvent {
                     window_id: window::WindowId(WindowId),
@@ -435,7 +447,7 @@ impl<T: 'static> EventLoop<T> {
                             },
                         };
 
-                    let now = resample::now_ns();
+                    let mut moved = false;
                     for pointer in pointers {
                         // ytm-rs: a move goes out where the finger was 5 ms ago, found
                         // between its samples (see `resample`); down and up as they are.
@@ -457,9 +469,12 @@ impl<T: 'static> EventLoop<T> {
                                     f.push(h.event_time(), h.x(), h.y());
                                 }
                                 f.push(motion_event.event_time(), pointer.x(), pointer.y());
-                                let at = f.at(now).unwrap_or((pointer.x(), pointer.y()));
-                                f.sent = at;
-                                at
+                                // Not sent now: the next frame sends where the finger was
+                                // at its vsync, as Android's own views have it. Sent now
+                                // too, it would be from another moment than the frame's,
+                                // and the page would rock back and forth a little.
+                                moved = true;
+                                continue;
                             },
                             // Let go where it was last sent, so the page doesn't jump the
                             // last 5 ms ahead at lift-off (and fling the faster for it).
@@ -484,6 +499,9 @@ impl<T: 'static> EventLoop<T> {
                             }),
                         };
                         callback(event, self.window_target());
+                    }
+                    if moved {
+                        self.window_target.p.redraw_requester.request_redraw();
                     }
                 }
             },
@@ -614,9 +632,12 @@ impl<T: 'static> EventLoop<T> {
         self.pending_redraw |= self.redraw_flag.get_and_reset();
 
         timeout =
-            if self.pending_redraw || self.user_events_receiver.has_incoming() {
+            if self.user_events_receiver.has_incoming() {
                 // If we already have work to do then we don't want to block on the next poll
                 Some(Duration::ZERO)
+            } else if self.pending_redraw {
+                // ytm-rs: a frame waiting on vsync sleeps until it comes (it wakes the loop).
+                Some(self.vsync.waiting().unwrap_or(Duration::ZERO))
             } else {
                 let control_flow_timeout = match self.control_flow() {
                     ControlFlow::Wait => None,

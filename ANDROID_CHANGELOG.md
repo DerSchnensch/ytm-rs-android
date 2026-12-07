@@ -2,6 +2,12 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.0.3] - 2026-12-07
+
+### Smooth motion
+- Every frame now starts on the screen's refresh signal (Android's Choreographer, as Android's own apps use), so each frame comes exactly one refresh after the last. Before, frames could be drawn back to back and then shown a refresh apart: scrolling, its momentum and sliding screens moved almost nothing in one frame and twice as far in the next. That's what made scrolling and the now-playing transition look jagged, even at 120 Hz.
+- Your finger's position is taken at each frame's refresh moment (measured slightly in the past, like Android does), instead of whenever a touch event happened to arrive, so dragging moves the page the same amount every frame.
+
 ## [1.0.2] - 2026-12-07
 
 ### Edge-to-edge on phones
