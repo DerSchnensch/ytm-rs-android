@@ -3645,6 +3645,13 @@ fn settings_mini(_app: &mut App, ui: &mut Ui) {
                 crate::android::set_auto_floating(on);
             }
         });
+        divider(ui);
+        setting_row(ui, "Stop music when closed", Some("On: ✕ on the mini player closes the app and the music stops. Off: ✕ closes only the mini player and the music keeps playing."), |ui| {
+            let mut on = crate::android::stop_on_close();
+            if toggle(ui, &mut on, "Stop music when closed").changed() {
+                crate::android::set_stop_on_close(on);
+            }
+        });
     });
 }
 

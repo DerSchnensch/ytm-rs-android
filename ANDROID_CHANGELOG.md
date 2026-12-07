@@ -2,6 +2,14 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.2] - 2026-12-07
+
+### Phone player bar
+- Output device, queue and mini player buttons next to ♡, as on tablets. The output menu opens upward; the queue opens now playing on Up next.
+
+### Mini player
+- Settings › Mini player › Stop music when closed. On (as before): ✕ on the mini player closes the app and the music stops. Off: ✕ closes only the mini player and the music keeps playing.
+
 ## [1.1.1] - 2026-12-07
 
 ### Edge-to-edge, everywhere on phones

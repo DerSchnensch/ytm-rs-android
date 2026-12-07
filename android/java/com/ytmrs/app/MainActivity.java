@@ -262,6 +262,14 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    public boolean ytmStopOnClose() {
+        return FloatingPlayer.stopOnClose(this);
+    }
+
+    public void ytmSetStopOnClose(boolean on) {
+        FloatingPlayer.setStopOnClose(this, on);
+    }
+
     public boolean ytmAutoFloating() {
         return FloatingPlayer.auto(this);
     }

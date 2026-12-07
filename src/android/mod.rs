@@ -378,6 +378,28 @@ pub fn set_auto_floating(on: bool) {
     AUTO_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Settings › Mini player › Stop music when closed, as the floating player keeps it.
+pub fn stop_on_close() -> bool {
+    static CACHED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+    let mut c = CACHED.lock().unwrap();
+    if c.is_none() || STOP_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        *c = Some(with_java(|env, activity| env.call_method(activity, "ytmStopOnClose", "()Z", &[])?.z()).unwrap_or(true));
+    }
+    c.unwrap_or(true)
+}
+
+static STOP_CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_stop_on_close(on: bool) {
+    if let Err(e) = with_java(|env, activity| {
+        env.call_method(activity, "ytmSetStopOnClose", "(Z)V", &[JValue::Bool(on.into())])?;
+        Ok(())
+    }) {
+        log::warn!("couldn't save the mini player setting: {e:#}");
+    }
+    STOP_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Settings › Appearance › Show status bar, as `MainActivity` keeps it (off: full screen).
 pub fn status_bar_shown() -> bool {
     use std::sync::atomic::Ordering;

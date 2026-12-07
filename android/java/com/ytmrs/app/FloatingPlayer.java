@@ -68,6 +68,15 @@ final class FloatingPlayer {
         prefs(c).edit().putBoolean("auto", on).apply();
     }
 
+    /** Settings › Mini player › Stop music when closed: ✕ closes the app (on) or only the mini player (off). */
+    static boolean stopOnClose(Context c) {
+        return prefs(c).getBoolean("stop_on_close", true);
+    }
+
+    static void setStopOnClose(Context c, boolean on) {
+        prefs(c).edit().putBoolean("stop_on_close", on).apply();
+    }
+
     static boolean allowed(Context c) {
         return Settings.canDrawOverlays(c);
     }
@@ -283,7 +292,10 @@ final class FloatingPlayer {
                 public void run() {
                     setWanted(getContext(), false);
                     hide();
-                    quitApp(getContext());
+                    // Off: the music plays on, only the mini player goes.
+                    if (stopOnClose(getContext())) {
+                        quitApp(getContext());
+                    }
                 }
             });
             expand = button(c, new Glyph(Glyph.EXPAND, 0xCCFFFFFF, 0), new Runnable() {

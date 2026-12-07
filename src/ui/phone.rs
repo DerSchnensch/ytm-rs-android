@@ -222,6 +222,33 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         }
     }
 
+    // Left of ♡: where it plays (its menu opens upward), the queue (now playing's Up
+    // next, roomier on a phone than a side panel) and the mini player.
+    let lit_c = app.accent_color();
+    let small = |ui: &mut Ui, c: egui::Pos2, id: &str, glyph: char, name: &str, lit: bool| {
+        let rect = Rect::from_center_size(c, vec2(38.0, 44.0));
+        let resp = named(ui.interact(rect, ui.scope_id().with(("phone-bar-btn", id)), Sense::click()), name);
+        let press = super::motion::spring(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.85 } else { 1.0 });
+        icon_at(ui, c, glyph, 19.0 * press, if lit { lit_c } else { theme::text_dim() });
+        resp
+    };
+    let out_c = pos2(like_c.x - 40.0, top_cy);
+    let queue_c = pos2(out_c.x - 38.0, top_cy);
+    let mini_c = pos2(queue_c.x - 38.0, top_cy);
+    let kind = app.destination.kind();
+    let out = small(ui, out_c, "output", kind.map_or(icon::MONITOR_SPEAKER, crate::destination::Kind::icon), crate::tr!("settings-output-device"), kind.is_some());
+    let opened = out.clicked();
+    let popup = widgets::menu_popup(&out).align(egui::RectAlign::TOP_END).align_alternatives(&[egui::RectAlign::BOTTOM_END]);
+    super::pages::play_on_menu(app, opened, popup, 300.0);
+    let up_next = app.np_open && app.np_tab == super::NpTab::UpNext;
+    if small(ui, queue_c, "queue", icon::LIST_MUSIC, crate::tr!("ui-queue"), up_next).clicked() && has_song {
+        app.np_tab = super::NpTab::UpNext;
+        app.actions.push(Action::OpenNowPlaying(true));
+    }
+    if small(ui, mini_c, "mini", icon::PICTURE_IN_PICTURE, crate::tr!("ui-mini-shortcut"), false).clicked() {
+        app.actions.push(Action::Mini(true));
+    }
+
     // ⤮ ⏮ ▶ ⏭ ⟳ centred along the bottom row, spread to the width.
     let step = ((r.width() - 2.0 * pad) / 5.0).min(76.0);
     let cx = r.center().x;
@@ -294,9 +321,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         app.actions.push(Action::TogglePlay);
     }
 
-    // The song, between the cover and the ♡ (sliding with the cover).
+    // The song, between the cover and the buttons (sliding with the cover).
     let x0 = art.right() + 12.0;
-    let w = like_c.x - size / 2.0 - 6.0 - x0;
+    let w = mini_c.x - 19.0 - 6.0 - x0;
     let ui = &mut song;
     match &track {
         Some(t) => {
