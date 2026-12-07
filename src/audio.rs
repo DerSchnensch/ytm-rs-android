@@ -1614,9 +1614,11 @@ fn offered(all: Vec<OutputDevice>, picked: Option<&str>) -> Vec<OutputDevice> {
             Some(rank) => rank + 1,
             None => continue,
         };
-        // Only ALSA lists one output several ways. Elsewhere, two with one name (two of the
-        // same headset on a Mac) are two outputs.
-        let alsa = d.id.starts_with("alsa:");
+        // Only ALSA lists one output several ways, and Android: each of its outputs once
+        // a way it can play (speaker, earpiece, media, calls…), all under the device's one
+        // name. Elsewhere, two with one name (two of the same headset on a Mac) are two
+        // outputs.
+        let alsa = d.id.starts_with("alsa:") || cfg!(target_os = "android");
         match out.iter_mut().find(|(_, o)| alsa && o.name == d.name) {
             Some(best) if rank < best.0 => *best = (rank, d),
             Some(_) => {}

@@ -10,6 +10,7 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 
 ### Fixes
 - The play triangle in the phone's player bar is centered on its button again (it sat slightly to the right).
+- Output devices are listed once each: Android reports every device several times (once for each way it can play), so the list showed the same tablet or headphones many times over.
 
 ## [1.1.0] - 2026-12-07
 
