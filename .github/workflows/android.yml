@@ -1,0 +1,111 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  # Faster CI builds than the desktop release profile (fat LTO, one codegen unit).
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  API: "26"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64
+          cache-on-failure: true
+
+      - name: Tools
+        run: |
+          cargo install cargo-ndk --locked
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          # Bindgen (QuickJS's bindings) needs the API level in the target, as the NDK's
+          # headers do, and the NDK's headers rather than the runner's.
+          ARGS="--target=aarch64-linux-android$API --sysroot=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=$ARGS" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64-linux-android=$ARGS" >> "$GITHUB_ENV"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-* | grep -E 'android-[0-9]+$' | sort -V | tail -1)
+          echo "BT=$BT" >> "$GITHUB_ENV"
+          echo "ANDROID_JAR=$PLATFORM/android.jar" >> "$GITHUB_ENV"
+          echo "build-tools: $BT, platform: $PLATFORM, ndk: $ANDROID_NDK_LATEST_HOME"
+
+      - name: Build libytm_rs.so
+        run: cargo ndk -t arm64-v8a -P "$API" build --release --lib 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+
+      - name: Version (the newest in ANDROID_CHANGELOG.md)
+        run: |
+          V=$(sed -n 's/^## \[\([0-9]*\.[0-9]*\.[0-9]*\)\].*/\1/p' ANDROID_CHANGELOG.md | head -1)
+          test -n "$V"
+          IFS=. read -r MA MI PA <<< "$V"
+          echo "V=$V" >> "$GITHUB_ENV"
+          echo "VC=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_ENV"
+          echo "APK=ytm-rs-android-$V-arm64.apk" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: |
+          set -eux
+          OUT=build/apk
+          rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/lib/arm64-v8a"
+          # Resources and manifest.
+          "$BT/aapt2" compile --dir android/res -o "$OUT/res.zip"
+          "$BT/aapt2" link -o "$OUT/base.apk" -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml "$OUT/res.zip" --auto-add-overlay --version-code "$VC" --version-name "$V" --replace-version
+          # Java.
+          javac -source 8 -target 8 -nowarn -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" -d "$OUT/classes" $(find android/java -name '*.java')
+          "$BT/d8" --release --min-api "$API" --lib "$ANDROID_JAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+          # Native code, and the C++ runtime if it's needed.
+          SO=target/aarch64-linux-android/release/libytm_rs.so
+          cp "$SO" "$OUT/lib/arm64-v8a/"
+          if "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$SO" | grep -q 'libc++_shared'; then
+            cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so "$OUT/lib/arm64-v8a/"
+          fi
+          "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$SO" | grep NEEDED
+          cp "$OUT/base.apk" "$OUT/unsigned.apk"
+          (cd "$OUT/dex" && zip -q ../unsigned.apk classes.dex)
+          (cd "$OUT" && zip -q -r unsigned.apk lib)
+          "$BT/zipalign" -P 16 -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk" || "$BT/zipalign" -p -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+          "$BT/apksigner" sign --ks android/debug.keystore --ks-pass pass:android --key-pass pass:android --out "$APK" "$OUT/aligned.apk"
+          "$BT/apksigner" verify "$APK"
+          ls -la "$APK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ytm-rs-android-${{ env.V }}-arm64
+          path: ${{ env.APK }}
+
+      # Each version is its own release, kept: a new version in the changelog makes a
+      # new one; a rebuild of the same version replaces only its APK and notes.
+      - name: Publish the release for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG="android-v$V"
+          awk -v v="$V" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' ANDROID_CHANGELOG.md > notes.md
+          printf '\n---\n**Install:** download `%s` below and open it on your phone (allow installs from your browser or files app). It installs over any earlier version and keeps your sign-in and settings.\n\nBuilt from %s. Full history: [ANDROID_CHANGELOG.md](https://github.com/%s/blob/main/ANDROID_CHANGELOG.md).\n' "$APK" "${GITHUB_SHA::7}" "$GITHUB_REPOSITORY" >> notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --notes-file notes.md --latest
+          else
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "ytm-rs for Android $V" --notes-file notes.md --latest
+          fi

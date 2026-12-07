@@ -1,0 +1,27 @@
+name: Fetch a crate
+
+# One-off: a crate from crates.io as a release asset, for vendoring.
+on:
+  workflow_dispatch:
+    inputs:
+      crate:
+        required: true
+      version:
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CRATE: ${{ inputs.crate }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          curl -fsSL "https://static.crates.io/crates/$CRATE/$CRATE-$VERSION.crate" -o "$CRATE-$VERSION.crate"
+          gh release view vendor-crates >/dev/null 2>&1 || gh release create vendor-crates --title "Crates for vendoring" --notes "One-off downloads." --prerelease
+          gh release upload vendor-crates "$CRATE-$VERSION.crate" --clobber

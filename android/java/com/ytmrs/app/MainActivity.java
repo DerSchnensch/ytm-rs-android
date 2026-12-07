@@ -1,0 +1,371 @@
+package com.ytmrs.app;
+
+import android.Manifest;
+import android.app.NativeActivity;
+import android.net.Uri;
+import android.provider.Settings;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Display;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+
+/**
+ * The app's window: Android's NativeActivity running libytm_rs.so (its android_main).
+ * Besides that it keeps PlaybackService going while the app is open, so music goes
+ * on with the screen off or another app in front.
+ */
+public class MainActivity extends NativeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        instance = this;
+        applyRefreshRate();
+        applyStatusBar();
+        watchInsets();
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+        startPlaybackService();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyRefreshRate();
+        applyStatusBar();
+        if (floatingWanted && FloatingPlayer.allowed(this)) {
+            floatingWanted = false;
+            openFloating();
+        } else {
+            // Back in the app: its own window is the player.
+            floatingWanted = false;
+            FloatingPlayer.hide();
+        }
+    }
+
+    // Settings › Appearance › Show status bar: off (as it starts), the app has the whole
+    // screen as Spotify's does; a swipe down from the top shows the bar a moment.
+
+    private boolean statusBarShown() {
+        return getSharedPreferences("ytm-rs", MODE_PRIVATE).getBoolean("status_bar", false);
+    }
+
+    public boolean ytmStatusBarShown() {
+        return statusBarShown();
+    }
+
+    public void ytmSetStatusBarShown(boolean on) {
+        getSharedPreferences("ytm-rs", MODE_PRIVATE).edit().putBoolean("status_bar", on).apply();
+        runOnUiThread(new Runnable() {
+            public void run() {
+                applyStatusBar();
+            }
+        });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // A dialog or the keyboard can bring the bar back.
+        if (hasFocus) {
+            applyStatusBar();
+        }
+    }
+
+    private void applyStatusBar() {
+        try {
+            boolean shown = statusBarShown();
+            android.view.Window w = getWindow();
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                int mode = shown ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                        : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                if (lp.layoutInDisplayCutoutMode != mode) {
+                    lp.layoutInDisplayCutoutMode = mode;
+                    w.setAttributes(lp);
+                }
+            }
+            WindowInsetsController c = Build.VERSION.SDK_INT >= 30 ? w.getInsetsController() : null;
+            if (c != null) {
+                if (shown) {
+                    c.show(WindowInsets.Type.statusBars());
+                } else {
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    c.hide(WindowInsets.Type.statusBars());
+                }
+            } else {
+                int flags = shown ? 0 : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                w.getDecorView().setSystemUiVisibility(flags);
+                if (shown) {
+                    w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                } else {
+                    w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                }
+            }
+            w.getDecorView().requestApplyInsets();
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "couldn't set the status bar", e);
+        }
+    }
+
+    private boolean highRefreshRate() {
+        return getSharedPreferences("ytm-rs", MODE_PRIVATE).getBoolean("high_refresh_rate", true);
+    }
+
+    public boolean ytmHighRefreshRate() {
+        return highRefreshRate();
+    }
+
+    public void ytmSetHighRefreshRate(final boolean on) {
+        getSharedPreferences("ytm-rs", MODE_PRIVATE).edit().putBoolean("high_refresh_rate", on).apply();
+        runOnUiThread(new Runnable() {
+            public void run() {
+                applyRefreshRate();
+            }
+        });
+    }
+
+    /**
+     * Android runs apps at 60 Hz unless they ask for more. With Settings › Appearance ›
+     * High refresh rate on, ask for the screen's fastest mode at its current resolution
+     * (120 Hz and the like); off, for the one nearest 60 Hz.
+     */
+    private void applyRefreshRate() {
+        try {
+            Display display = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
+            if (display == null) {
+                return;
+            }
+            boolean high = highRefreshRate();
+            Display.Mode current = display.getMode();
+            Display.Mode best = current;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() != current.getPhysicalWidth()
+                        || mode.getPhysicalHeight() != current.getPhysicalHeight()) {
+                    continue;
+                }
+                boolean better = high
+                        ? mode.getRefreshRate() > best.getRefreshRate()
+                        : Math.abs(mode.getRefreshRate() - 60f) < Math.abs(best.getRefreshRate() - 60f);
+                if (better) {
+                    best = mode;
+                }
+            }
+            WindowManager.LayoutParams params = getWindow().getAttributes();
+            if (params.preferredDisplayModeId != best.getModeId()) {
+                params.preferredDisplayModeId = best.getModeId();
+                params.preferredRefreshRate = best.getRefreshRate();
+                getWindow().setAttributes(params);
+            }
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "couldn't pick a refresh rate", e);
+        }
+    }
+
+    /** The status bar's, navigation bar's and camera cutout's room on each side, in pixels. */
+    private static volatile int insetLeft, insetTop, insetRight, insetBottom;
+
+    private void watchInsets() {
+        getWindow().getDecorView().setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                int l, t, r, b;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    // The status bar's room only while it's meant to show: swiped in for
+                    // a moment over the full-screen app, nothing moves.
+                    int types = WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout();
+                    if (statusBarShown()) {
+                        types |= WindowInsets.Type.statusBars();
+                    }
+                    android.graphics.Insets i = insets.getInsets(types);
+                    l = i.left;
+                    t = i.top;
+                    r = i.right;
+                    b = i.bottom;
+                } else {
+                    l = insets.getSystemWindowInsetLeft();
+                    t = insets.getSystemWindowInsetTop();
+                    r = insets.getSystemWindowInsetRight();
+                    b = insets.getSystemWindowInsetBottom();
+                }
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    l = Math.max(l, insets.getDisplayCutout().getSafeInsetLeft());
+                    t = Math.max(t, insets.getDisplayCutout().getSafeInsetTop());
+                    r = Math.max(r, insets.getDisplayCutout().getSafeInsetRight());
+                    b = Math.max(b, insets.getDisplayCutout().getSafeInsetBottom());
+                }
+                insetLeft = l;
+                insetTop = t;
+                insetRight = r;
+                insetBottom = b;
+                return view.onApplyWindowInsets(insets);
+            }
+        });
+        getWindow().getDecorView().requestApplyInsets();
+    }
+
+    // Called from Rust (src/android/mod.rs) on the activity itself, so no class lookup
+    // is needed from Rust's threads.
+
+    public void ytmStartSignIn(String start, String home, String cookie, boolean google) {
+        Bridge.startSignIn(this, start, home, cookie, google);
+    }
+
+    /** The sign-in's answer once there is one (see Bridge), else null. */
+    public String ytmTakeSignInResult() {
+        return Bridge.takeSignInResult();
+    }
+
+    /** Left, top, right, bottom, in pixels: what the system bars cover of the app. */
+    public int[] ytmInsets() {
+        return new int[] {insetLeft, insetTop, insetRight, insetBottom};
+    }
+
+    // The mini player: a floating window over other apps (FloatingPlayer).
+
+    static volatile MainActivity instance;
+    /** The mini player was asked for while "Display over other apps" wasn't allowed yet. */
+    private boolean floatingWanted;
+
+    public void ytmFloatingPlayer(final boolean on) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                FloatingPlayer.setWanted(MainActivity.this, on);
+                if (!on) {
+                    FloatingPlayer.hide();
+                    return;
+                }
+                if (FloatingPlayer.allowed(MainActivity.this)) {
+                    openFloating();
+                } else {
+                    // Android's own page for it; the player opens on the way back.
+                    floatingWanted = true;
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        android.util.Log.w("ytm-rs", "no overlay settings", e);
+                    }
+                }
+            }
+        });
+    }
+
+    /** The floater over whatever's below, the app out of the way, as YouTube's mini player. */
+    private void openFloating() {
+        if (FloatingPlayer.show(this)) {
+            moveTaskToBack(true);
+        }
+    }
+
+    public boolean ytmAutoFloating() {
+        return FloatingPlayer.auto(this);
+    }
+
+    public void ytmSetAutoFloating(final boolean on) {
+        FloatingPlayer.setAuto(this, on);
+        if (on) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    // It needs "Display over other apps" too: Android's page for it, now.
+                    if (!FloatingPlayer.allowed(MainActivity.this)) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            android.util.Log.w("ytm-rs", "no overlay settings", e);
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * The app left (home, another app, the screen off): the mini player floats if it's on,
+     * or a song plays and Settings › Mini player › Show when leaving the app is on.
+     */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (isFinishing() || !FloatingPlayer.allowed(this)) {
+            return;
+        }
+        boolean playing = MediaBridge.state == 2 && MediaBridge.hasSong();
+        if (FloatingPlayer.wanted(this) || (FloatingPlayer.auto(this) && playing)) {
+            FloatingPlayer.show(this);
+        }
+    }
+
+    /** The floater's ♡, pressed since last asked. */
+    public boolean ytmTakeLike() {
+        return FloatingPlayer.takeLike();
+    }
+
+    public void ytmSetMiniColor(int argb) {
+        FloatingPlayer.setColor(argb);
+    }
+
+    public void ytmSetLiked(boolean liked) {
+        FloatingPlayer.setLiked(liked);
+    }
+
+    // The song in Android's media controls (src/android/media.rs, MediaBridge).
+
+    public void ytmMediaMetadata(String title, String artist, String album, String cover, long durationMs) {
+        MediaBridge.setMetadata(title, artist, album, cover, durationMs);
+    }
+
+    public void ytmMediaPlayback(int state, long positionMs) {
+        MediaBridge.setPlayback(state, positionMs);
+    }
+
+    public void ytmMediaModes(int shuffle, int repeat) {
+        MediaBridge.setModes(shuffle, repeat);
+    }
+
+    public String ytmTakeMediaEvents() {
+        return MediaBridge.take();
+    }
+
+    public void ytmToBackground() {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                moveTaskToBack(true);
+            }
+        });
+    }
+
+    public void ytmOpenUrl(String url) {
+        Bridge.openUrl(this, url);
+    }
+
+    public void ytmClearCookies() {
+        Bridge.clearCookies();
+    }
+
+    private void startPlaybackService() {
+        Intent intent = new Intent(this, PlaybackService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(intent);
+            } else {
+                startService(intent);
+            }
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "couldn't start the playback service", e);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (instance == this) {
+            instance = null;
+        }
+        stopService(new Intent(this, PlaybackService.class));
+        super.onDestroy();
+    }
+}

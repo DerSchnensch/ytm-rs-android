@@ -1,0 +1,55 @@
+# ytm-rs for Android: changelog
+
+Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
+
+## [1.0.0] - 2026-12-07
+
+The first numbered Android release. It covers everything this port adds to the desktop app (upstream ytm-rs 0.4.1, commit `8829632`).
+
+### Runs natively on Android
+- The whole Rust app is built as a native Android library (`arm64-v8a`, Android 8.0 / API 26 and up) inside a NativeActivity APK. There's no emulator, no web view player and no Electron. The same egui interface and the same rodio audio engine run as on desktop.
+- Desktop-only parts (system tray, global hotkeys, the desktop sign-in window, native file dialogs) are swapped for Android counterparts, or left out where Android has none.
+- QuickJS bindings are generated for Android; OpenSSL is bundled and uses Android's own trusted certificates.
+- The app keeps running in the background. Playback, the queue, autoplay and media buttons all keep working with the screen off or another app open (patched winit and eframe keep the app's logic running without a window).
+
+### Google sign-in
+- Sign in with your Google account in an in-app sign-in screen (Android's WebView, with its own user agent so Google accepts it). Your library, likes and playlists sync as on desktop.
+
+### Android media controls
+- The song shows in Android's media panel, on the lock screen and as a media notification, with its cover, title, artist and progress.
+- Play/pause, next, previous, seeking, shuffle and repeat work from there, from earbuds and from Bluetooth devices, and stay in sync with the app.
+
+### Floating mini player
+- A real floating window over other apps, like Spotify's and YouTube's (needs "Display over other apps").
+- Drag it anywhere. Resize it freely from the corner or with a pinch, and it switches between a slim strip, a two-row player and a square card as its shape changes.
+- Previous, play/pause, next, like, shuffle and repeat all work from it and stay in sync with the app and your earbuds.
+- Tap the cover to open the app. ✕ closes the app and stops the music.
+- Optionally shows by itself when you leave the app while something's playing (Settings › Mini player › Show when leaving the app).
+- Its buttons take the color picked in Settings › Appearance › Mini player color.
+
+### Phone layout
+- On phones (portrait, under 600 dp wide), the app uses a phone layout like Spotify's: a bottom tab bar (Home, Explore, Library, Search), a slim player bar above it, and no sidebar.
+- Shelves fit the screen with cards that peek past the edge, song lists fill the width, the library shows two per row, and album, playlist and artist headers stack.
+- Tablets and landscape keep the full desktop-style layout, scaled to fit.
+
+### Display
+- Full screen like Spotify: the status bar hides, and a swipe shows it for a moment. You can turn it back on in Settings › Appearance › Show status bar.
+- 120 Hz (or your screen's fastest rate), with a toggle between that and 60 Hz in Settings › Appearance › High refresh rate.
+- Pages stay clear of display cutouts and the navigation bar.
+
+### Touch
+- Smooth scrolling: touch input is resampled the way Android's own views do it, with a frame every refresh while your finger is down, so scrolling tracks the finger and momentum carries on without stutter. Lists rubber-band at the ends.
+- The back gesture works: it leaves the mini player, closes whatever's in front (now playing, menus, dialogs), then goes back a page.
+- Anything that appears on hover on desktop shows on touch: now playing's Lyrics, Up next and Related tabs, the video controls, and the mini player's buttons.
+
+### Color wheel
+- Settings › Appearance › Mini player color: a color wheel like Procreate's, with a brightness bar and a hex field, your last five colors, and presets from popular apps (Spotify green, YouTube Music red, Apple Music pink, SoundCloud orange, and more).
+
+### Animations
+- Play/pause squishes under your finger and springs back past its size, with a ring spreading from the tap.
+- Previous and next flick in their direction. Shuffle and repeat pop, and their dots grow in.
+- A new song slides in, with a small overshoot, from the side you skipped to: in the player bar, the phone's bar, now playing's cover and the floating player. It does the same when you skip from earbuds or the notification.
+- Now playing's cover sits back a little while paused and springs forward when playing.
+- Phone tabs: a pill slides over to the tab you pick, and its icon bounces.
+- The heart pops when you like a song.
+- The floating player grows in and fades out. Its buttons squish and spring back, and play/pause and the heart pop.
