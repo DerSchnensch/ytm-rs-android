@@ -1849,7 +1849,8 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let gesture = super::ratings::like_gesture(ui, &button, super::ratings::rating_id(t), rating == SongRating::Like, None);
         let highlighted = button.hovered() || button.has_focus();
-        if rating != SongRating::Indifferent || hovered || button.has_focus() {
+        // Android: always there, empty until liked (a finger can't hover to find it).
+        if rating != SongRating::Indifferent || hovered || button.has_focus() || cfg!(target_os = "android") {
             if rating == SongRating::Dislike {
                 if highlighted && theme::light() {
                     ui.painter().circle_filled(slot.center(), 11.0, theme::shade(0.68));
