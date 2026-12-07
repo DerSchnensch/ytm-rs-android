@@ -2,6 +2,13 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.3] - 2026-12-07
+
+### Scrolling
+- A flick glides the way it does in other Android apps: as far, for as long, and slowing down the same way. A swipe that speeds up at the end flings at its end speed, and a finger that rests before lifting no longer sends the list gliding.
+- Touching a gliding list stops it right away.
+- The glide stays even when a frame comes late, and a frame that runs a little long no longer drops the screen to half its refresh rate.
+
 ## [1.1.2] - 2026-12-07
 
 ### Phone player bar
