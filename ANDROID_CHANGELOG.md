@@ -8,6 +8,9 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - The dark band behind the top bar while you scroll now reaches the very top of the screen, behind the camera, instead of stopping below it.
 - Settings does too, and its top corners are square on phones, so it runs edge to edge.
 
+### Fixes
+- The play triangle in the phone's player bar is centered on its button again (it sat slightly to the right).
+
 ## [1.1.0] - 2026-12-07
 
 ### ☰ menu instead of bottom tabs (phones)

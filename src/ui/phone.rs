@@ -287,7 +287,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     } else if app.playing() {
         widgets::pause_bars(ui, play_c, 8.0 * squish, ink);
     } else {
-        widgets::play_triangle(ui, play_c + vec2(1.5, 0.0), 9.0 * squish, ink);
+        widgets::play_triangle(ui, play_c, 9.0 * squish, ink);
     }
     if play.clicked() && has_song {
         super::motion::ripple(ui.ctx(), play.id);
