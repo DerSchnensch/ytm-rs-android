@@ -65,6 +65,8 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             }
             // Swallow input so the page underneath doesn't react.
             let sheet_id = ui.allocate_rect(shown, Sense::click_and_drag()).id;
+            // For the cover's sideways swipes: a drag the sheet swallowed is still a swipe.
+            ui.ctx().data_mut(|d| d.insert_temp(sheet_id_key(), sheet_id));
             if let Some(video) = &video_only {
                 video_fullscreen(app, ui, rect, video, now);
                 return;
@@ -1127,6 +1129,11 @@ fn info_card(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::Tr
     widgets::linked_text(ui, pos2(art.right() + 12.0, r.top() + 40.0), &line, &track.artists, theme::weighted(card_artist, np.artist_px.min(14.0)), theme::text_dim(), w, &mut app.actions);
 }
 
+/// Where Now playing keeps its sheet's id, the frame it's drawn.
+fn sheet_id_key() -> egui::Id {
+    egui::Id::unique("np-sheet-id")
+}
+
 /// Since when the pointer has been still over full screen's cover.
 fn cover_still_id() -> egui::Id {
     egui::Id::unique("np-cover-still-since")
@@ -1458,7 +1465,20 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     let cover = if on_art { cover.on_hover_cursor(egui::CursorIcon::PointingHand) } else { cover };
     // Full screen has no player bar: the cover is the player there, its own buttons and dimming.
     let player = app.fullscreen && art.width() >= 280.0;
-    let hover = theme::anim_bool(ui.ctx(), ("cover-playback-hover", &track.id), !player && cover.hovered() && on_art, 0.16);
+    // Android: no ▶/⏸ over the cover (a finger on it isn't a mouse resting there). A tap
+    // still plays or pauses, and a swipe to the left plays the next song, to the right the
+    // one before.
+    let touch = cfg!(target_os = "android");
+    if touch {
+        let mut under: Vec<egui::Id> = ui.ctx().data(|d| d.get_temp(sheet_id_key())).into_iter().collect();
+        under.extend((0..2).filter_map(|axis| egui::scroll_area::enclosing_drag_id(ui, axis)));
+        match super::bar_swipe::swipe_sideways(ui.ctx(), hit, "np-cover", &under) {
+            Some(true) => app.next(),
+            Some(false) => app.prev(),
+            None => {}
+        }
+    }
+    let hover = theme::anim_bool(ui.ctx(), ("cover-playback-hover", &track.id), !touch && !player && cover.hovered() && on_art, 0.16);
     if hover > 0.0 {
         if round {
             ui.painter().circle_filled(art.center(), art.width() / 2.0, theme::shade(cs.hover_dim * hover));
@@ -1510,7 +1530,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
         }
     }
     let fs_buttons = np.fullscreen_cover_buttons.filter(|_| app.fullscreen);
-    if !player && (np.cover_controls || fs_buttons.is_some()) && near_cover {
+    // Not on Android: a swipe over the cover skips there.
+    if !touch && !player && (np.cover_controls || fs_buttons.is_some()) && near_cover {
         let [btn_px, btn_a, btn_grow] = fs_buttons.unwrap_or(np.cover_buttons);
         let btn_px = btn_px.max(36.0);
         for (dx, glyph, name, next) in [(-74.0, icon::SKIP_BACK, crate::tr!("ui-previous"), false), (74.0, icon::SKIP_FORWARD, crate::tr!("ui-next"), true)] {

@@ -2,14 +2,16 @@
 //! playing itself) closes it, as on phones. Only touches count: a mouse or trackpad never
 //! sends them, so dragging with one does what it always did. A swipe that something there
 //! took for itself (the seek line, the volume, the lyrics) is that thing's, not a swipe.
+//! Now playing's cover takes sideways swipes the same way, to skip songs.
 
-use egui::{Event, Pos2, Rect, TouchPhase};
+use egui::{Event, Pos2, Rect, TouchPhase, Vec2};
 
 use super::{Action, App};
 
-/// How far a finger goes up or down for a swipe, points.
+/// How far a finger goes for a swipe, points.
 const DISTANCE: f32 = 40.0;
-/// How much more up or down than sideways it goes, so a sideways drag isn't one.
+/// How much more along the swipe's way than across it the finger goes, so a slanted drag
+/// isn't one.
 const STEEP: f32 = 1.5;
 /// How long a swipe takes at most, seconds: a finger resting on the bar and moving
 /// later isn't one.
@@ -26,8 +28,8 @@ struct Swipe {
 
 impl Swipe {
     /// This frame's touches over `bar`, at `now`, with `dragging` whether something is
-    /// being dragged: `Some(true)` for a swipe up, `Some(false)` for one down.
-    fn feed(&mut self, events: &[Event], bar: Rect, now: f64, dragging: bool) -> Option<bool> {
+    /// being dragged: how far a quick finger that started on `bar` went, when it lifts.
+    fn feed(&mut self, events: &[Event], bar: Rect, now: f64, dragging: bool) -> Option<Vec2> {
         if self.start.is_some() && dragging {
             self.taken = true;
         }
@@ -42,10 +44,7 @@ impl Swipe {
                         && !self.taken
                         && now - at <= LONGEST
                     {
-                        let d = *pos - from;
-                        if d.y.abs() >= DISTANCE && d.y.abs() >= STEEP * d.x.abs() {
-                            swiped = Some(d.y < 0.0);
-                        }
+                        swiped = Some(*pos - from);
                     }
                 }
                 TouchPhase::Cancel => self.start = None,
@@ -60,20 +59,44 @@ impl Swipe {
     }
 }
 
-/// Swipes over `area` this frame: one up opens Now playing, one down closes it. `key`
-/// keeps each area's finger apart. A drag something there took for itself isn't a swipe,
-/// except one taken by `under`, what only swallows input beneath (Now playing's sheet).
-pub(super) fn swipe(app: &mut App, ctx: &egui::Context, area: Rect, key: &str, under: Option<egui::Id>) {
+/// A swipe up (`Some(true)`) or down (`Some(false)`), from how far the finger went.
+fn up_down(d: Vec2) -> Option<bool> {
+    (d.y.abs() >= DISTANCE && d.y.abs() >= STEEP * d.x.abs()).then_some(d.y < 0.0)
+}
+
+/// A swipe to the left (`Some(true)`) or right (`Some(false)`).
+fn sideways(d: Vec2) -> Option<bool> {
+    (d.x.abs() >= DISTANCE && d.x.abs() >= STEEP * d.y.abs()).then_some(d.x < 0.0)
+}
+
+/// How far a quick finger that started on `area` went, the frame it lifts. `key` keeps
+/// each area's finger apart. A drag something there took for itself isn't a swipe, except
+/// one taken by `under`: what only swallows input beneath (Now playing's sheet), or a list
+/// the area sits in.
+fn flick(ctx: &egui::Context, area: Rect, key: &str, under: &[egui::Id]) -> Option<Vec2> {
     let id = egui::Id::unique(("swipe", key));
     let (events, now) = ctx.input(|i| (i.events.clone(), i.time));
-    let dragging = ctx.dragged_id().is_some_and(|d| Some(d) != under);
+    let dragging = ctx.dragged_id().is_some_and(|d| !under.contains(&d));
     if !events.iter().any(|e| matches!(e, Event::Touch { .. })) && ctx.data(|d| d.get_temp::<Swipe>(id)).is_none_or(|s| s.start.is_none()) {
         // No finger on the area: nothing to do (and nothing for a mouse, ever).
-        return;
+        return None;
     }
     let mut swipe: Swipe = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
     let swiped = swipe.feed(&events, area, now, dragging);
     ctx.data_mut(|d| d.insert_temp(id, swipe));
+    swiped
+}
+
+/// A finger swiping sideways over `area` this frame: `Some(true)` to the left, `Some(false)`
+/// to the right.
+pub(super) fn swipe_sideways(ctx: &egui::Context, area: Rect, key: &str, under: &[egui::Id]) -> Option<bool> {
+    flick(ctx, area, key, under).and_then(sideways)
+}
+
+/// Swipes over `area` this frame: one up opens Now playing, one down closes it. `key` and
+/// `under` as for `flick`.
+pub(super) fn swipe(app: &mut App, ctx: &egui::Context, area: Rect, key: &str, under: Option<egui::Id>) {
+    let swiped = flick(ctx, area, key, under.as_slice()).and_then(up_down);
     match swiped {
         Some(true) if !app.np_open && app.current().is_some() => app.actions.push(Action::OpenNowPlaying(true)),
         Some(false) if app.np_open => app.actions.push(Action::OpenNowPlaying(false)),
@@ -92,11 +115,16 @@ mod tests {
         Event::Touch { device_id: TouchDeviceId(1), id: TouchId(1), phase, pos: pos2(x, y), force: None }
     }
 
-    /// A finger from (x, y) by (dx, dy) over `secs`, nothing else dragged.
-    fn swipe(s: &mut Swipe, (x, y): (f32, f32), (dx, dy): (f32, f32), secs: f64) -> Option<bool> {
+    /// A finger from (x, y) by (dx, dy) over `secs`, nothing else dragged: how far it went.
+    fn flicked(s: &mut Swipe, (x, y): (f32, f32), (dx, dy): (f32, f32), secs: f64) -> Option<Vec2> {
         let mut out = s.feed(&[touch(TouchPhase::Start, x, y)], BAR, 0.0, false);
         out = out.or(s.feed(&[touch(TouchPhase::Move, x + dx / 2.0, y + dy / 2.0)], BAR, secs / 2.0, false));
         out.or(s.feed(&[touch(TouchPhase::End, x + dx, y + dy)], BAR, secs, false))
+    }
+
+    /// As `flicked`, read as a swipe up or down.
+    fn swipe(s: &mut Swipe, from: (f32, f32), by: (f32, f32), secs: f64) -> Option<bool> {
+        flicked(s, from, by, secs).and_then(up_down)
     }
 
     #[test]
@@ -128,7 +156,7 @@ mod tests {
         let mut s = Swipe::default();
         s.feed(&[touch(TouchPhase::Start, 300.0, 505.0)], BAR, 0.0, false);
         s.feed(&[touch(TouchPhase::Move, 300.0, 470.0)], BAR, 0.1, true);
-        assert_eq!(s.feed(&[touch(TouchPhase::End, 300.0, 420.0)], BAR, 0.2, false), None);
+        assert_eq!(s.feed(&[touch(TouchPhase::End, 300.0, 420.0)], BAR, 0.2, false).and_then(up_down), None);
         // The next one is a swipe again.
         assert_eq!(swipe(&mut s, (300.0, 540.0), (0.0, -80.0), 0.2), Some(true));
     }
@@ -139,8 +167,19 @@ mod tests {
         // The lyrics' scroll takes the drag on the frame the finger lands; it's let go
         // by the next, when the finger already has.
         s.feed(&[touch(TouchPhase::Start, 300.0, 520.0)], BAR, 0.0, true);
-        assert_eq!(s.feed(&[touch(TouchPhase::End, 300.0, 600.0)], BAR, 0.05, false), None);
+        assert_eq!(s.feed(&[touch(TouchPhase::End, 300.0, 600.0)], BAR, 0.05, false).and_then(up_down), None);
         assert_eq!(swipe(&mut s, (300.0, 520.0), (0.0, 80.0), 0.2), Some(false));
+    }
+
+    #[test]
+    fn left_and_right_on_the_cover() {
+        let mut s = Swipe::default();
+        let side = |s: &mut Swipe, dx, dy| flicked(s, (400.0, 540.0), (dx, dy), 0.2).and_then(sideways);
+        assert_eq!(side(&mut s, -90.0, 10.0), Some(true));
+        assert_eq!(side(&mut s, 70.0, -20.0), Some(false));
+        // Mostly up or down, or too short: not sideways.
+        assert_eq!(side(&mut s, 50.0, -60.0), None);
+        assert_eq!(side(&mut s, -30.0, 0.0), None);
     }
 
     #[test]
@@ -156,6 +195,6 @@ mod tests {
         let mut s = Swipe::default();
         s.feed(&[touch(TouchPhase::Start, 300.0, 540.0)], BAR, 0.0, false);
         s.feed(&[touch(TouchPhase::Cancel, 300.0, 460.0)], BAR, 0.1, false);
-        assert_eq!(s.feed(&[touch(TouchPhase::End, 300.0, 440.0)], BAR, 0.2, false), None);
+        assert_eq!(s.feed(&[touch(TouchPhase::End, 300.0, 440.0)], BAR, 0.2, false).and_then(up_down), None);
     }
 }
