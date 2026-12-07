@@ -1,8 +1,11 @@
 name: Android APK
 
+# Work in progress goes to `dev`: it's built and the APK kept as the run's artifact, and
+# nothing on the repo's page changes. Only `main` (updated with the owner's go-ahead)
+# publishes a release.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -96,6 +99,7 @@ jobs:
       # Each version is its own release, kept: a new version in the changelog makes a
       # new one; a rebuild of the same version replaces only its APK and notes.
       - name: Publish the release for this version
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
