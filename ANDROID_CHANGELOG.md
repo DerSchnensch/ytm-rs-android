@@ -26,6 +26,13 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - Play on lists only outputs that play music, each once, by a clear name: Built-in speaker, Wired headphones, and your Bluetooth, USB and HDMI devices by their names.
 - Picking one plays there. Before, a pick could land on the earpiece or a headset's call line, or not move the sound at all.
 
+### App icon
+- Settings › App icon now changes the app's icon on your home screen and in the app drawer. Before, picking one did nothing on Android.
+- After this update, your home-screen icon may need adding again once, from the app drawer. Some launchers close the app when the icon changes.
+
+### Fixes
+- The ring that spreads from the play button when you tap it is drawn in full. On phones it was cut off at the bottom of the player bar.
+
 ## [1.1.6] - 2026-12-08
 
 ### Updates from this app's own releases
