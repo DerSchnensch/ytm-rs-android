@@ -83,12 +83,11 @@ fn parse_page(html: &str) -> Result<Page> {
     let mut skipped = 0;
     for row in html.split("<list-item ").skip(1) {
         let row = row.split("</list-item>").next().unwrap_or(row);
-        match attr(row, "product-type") {
-            Some("track" | "video") => match parse_track(row, &covers) {
+        if let Some("track" | "video") = attr(row, "product-type") {
+            match parse_track(row, &covers) {
                 Some(t) => tracks.push(t),
                 None => skipped += 1,
-            },
-            _ => {}
+            }
         }
     }
     Ok(Page { name, curator, art, tracks, skipped })

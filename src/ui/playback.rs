@@ -409,6 +409,30 @@ impl App {
         self.toast(crate::tr!("status-track-from-device", title = track.title.as_str()));
     }
 
+    /// Take up playback moved here from another device: its queue, at its place in the
+    /// song, playing if it played there.
+    pub(super) fn adopt_handoff(&mut self, tracks: Vec<Track>, index: usize, at: Duration, playing: bool) {
+        let Some(track) = tracks.get(index).cloned() else { return };
+        self.note_where_left();
+        self.left_from = None;
+        self.queue.adopt(tracks, index, None);
+        self.ended = false;
+        self.playing_as = None;
+        self.video_choice = None;
+        self.queue_source = None;
+        self.queue_list = None;
+        self.listened_at = crate::unix_secs();
+        if playing {
+            self.play_current_at(at, true);
+            return;
+        }
+        // Paused there: waits at its place without loading, as a restored session does.
+        self.audio.send(AudioCmd::Stop);
+        self.hold_at_start(&track);
+        self.resume_at = Some(at);
+        self.audio.status.position_ms.store(at.as_millis() as u64, Ordering::Relaxed);
+    }
+
     /// `track` (the current one) waits at its start, paused, without loading audio: Play
     /// starts it as a new play.
     fn hold_at_start(&mut self, track: &Track) {
@@ -581,7 +605,7 @@ impl App {
 
     /// Where the current track is: where it's to start from when it's waiting to (a
     /// switch made while paused), or the player's position.
-    fn current_at(&self) -> Duration {
+    pub(super) fn current_at(&self) -> Duration {
         self.resume_at.unwrap_or_else(|| self.audio.status.position())
     }
 

@@ -407,6 +407,29 @@ pub fn set_auto_floating(on: bool) {
     AUTO_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The name people know this device by (Settings › About phone), else its model.
+pub fn device_name() -> String {
+    with_java(|env, activity| {
+        let value = env.call_method(activity, "ytmDeviceName", "()Ljava/lang/String;", &[])?.l()?;
+        Ok(String::from(env.get_string(&JString::from(value))?))
+    })
+    .unwrap_or_else(|e| {
+        log::warn!("couldn't read the device's name: {e:#}");
+        "Android".to_owned()
+    })
+}
+
+/// Hear other devices on the Wi-Fi announce themselves (mDNS), or stop: Android drops
+/// multicast for apps that don't ask for it.
+pub fn multicast(on: bool) {
+    if let Err(e) = with_java(|env, activity| {
+        env.call_method(activity, "ytmMulticast", "(Z)V", &[JValue::Bool(on.into())])?;
+        Ok(())
+    }) {
+        log::warn!("couldn't turn multicast {}: {e:#}", if on { "on" } else { "off" });
+    }
+}
+
 /// Settings › Mini player › Stop music when closed, as the floating player keeps it.
 pub fn stop_on_close() -> bool {
     static CACHED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);

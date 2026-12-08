@@ -355,6 +355,45 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    /** The name people know this device by: the one set in Settings › About phone, else its model. */
+    public String ytmDeviceName() {
+        String name = null;
+        try {
+            name = Settings.Global.getString(getContentResolver(), "device_name");
+        } catch (Exception e) {
+            // Not every maker keeps it there.
+        }
+        if (name == null || name.trim().isEmpty()) {
+            name = Build.MODEL;
+        }
+        return name == null ? "Android" : name.trim();
+    }
+
+    private android.net.wifi.WifiManager.MulticastLock multicast;
+
+    /**
+     * Lets the app hear other devices on the Wi-Fi announce themselves (mDNS): Android
+     * drops multicast packets for apps that don't hold this.
+     */
+    public synchronized void ytmMulticast(boolean on) {
+        try {
+            if (on && multicast == null) {
+                android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wifi == null) {
+                    return;
+                }
+                multicast = wifi.createMulticastLock("ytm-rs");
+                multicast.setReferenceCounted(false);
+                multicast.acquire();
+            } else if (!on && multicast != null) {
+                multicast.release();
+                multicast = null;
+            }
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "multicast lock: " + e);
+        }
+    }
+
     public boolean ytmStopOnClose() {
         return FloatingPlayer.stopOnClose(this);
     }

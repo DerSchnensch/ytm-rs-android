@@ -19,6 +19,7 @@ mod find;
 #[cfg_attr(target_os = "android", path = "../android/ui_hotkeys.rs")]
 mod hotkeys;
 mod integrations;
+mod connect;
 mod jam;
 mod karaoke;
 mod lists;
@@ -934,6 +935,8 @@ pub struct App {
     recognizing: recognize::Recognizing,
     /// Listen together: the room we're in, if any.
     jam: jam::Session,
+    /// Your other devices on the network (see `connect.rs`).
+    connect: connect::Session,
     signing_in: Arc<AtomicBool>,
     toast: Option<(String, f64)>,
     toast_after_unlike: Option<String>,
@@ -1439,6 +1442,7 @@ impl App {
             recognize: crate::recognize::Recognizer::new(),
             recognizing: Default::default(),
             jam: Default::default(),
+            connect: Default::default(),
             toast: None,
             toast_after_unlike: None,
             undo: None,
@@ -2112,6 +2116,7 @@ impl eframe::App for App {
             self.resume_on_open();
         }
         jam::tick(self);
+        connect::tick(self);
         self.poll_offline_play();
         self.seek_wheel_rest(ctx, now);
         jam::dev_script(self, ctx, now);

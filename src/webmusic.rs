@@ -60,6 +60,10 @@ pub struct Session {
     /// not an anonymous visitor's.
     #[serde(default)]
     pub visitor_data: Option<String>,
+    /// YouTube's private id for the signed-in account and channel (`datasyncId`): not
+    /// shown anywhere public, the same on every device signed in to them.
+    #[serde(default)]
+    pub datasync: Option<String>,
     /// Cookies Google replaced while answering a request made from here (the Premium
     /// check, the web player), for the API to take into the session.
     #[serde(skip)]
@@ -98,7 +102,7 @@ const LEGACY: &str = "rustypipe_cache.json";
 
 impl Session {
     pub fn new(cookie: String, session_index: u32, page_id: Option<String>) -> Self {
-        Self { cookie, session_index, page_id, cache_id: uuid::Uuid::new_v4().to_string(), visitor_data: None, replaced: Default::default(), login: new_login() }
+        Self { cookie, session_index, page_id, cache_id: uuid::Uuid::new_v4().to_string(), visitor_data: None, datasync: None, replaced: Default::default(), login: new_login() }
     }
 
     pub fn cache_id(&self) -> &str {

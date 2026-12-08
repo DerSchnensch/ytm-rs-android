@@ -33,6 +33,7 @@ mod downloads;
 #[cfg(not(target_os = "android"))]
 mod hotkeys;
 mod images;
+mod connect;
 mod jam;
 mod innertube;
 mod jsc;

@@ -534,6 +534,16 @@ impl Api {
         Ok(())
     }
 
+    /// YouTube's private id for the signed-in account and channel (see
+    /// `Session::datasync`), asked of youtube.com: `None` signed out.
+    pub async fn account_key(&self) -> anyhow::Result<Option<String>> {
+        let Some(account) = self.account() else { return Ok(None) };
+        if let Some(d) = &account.datasync {
+            return Ok(Some(d.clone()));
+        }
+        Ok(self.session_from_cookie(&account.cookie).await?.datasync)
+    }
+
     /// Check a signed-in cookie with YouTube and read which account/channel it is for.
     pub async fn session_from_cookie(&self, cookie: &str) -> anyhow::Result<Session> {
         let resp = crate::proxy::http()
@@ -551,6 +561,7 @@ impl Api {
         anyhow::ensure!(html.contains("\"USER_SESSION_ID\":\""), NotSignedIn);
         // `datasyncId` is "<page>||<user>" for a brand channel and "<user>||" for the
         // account's own channel; requests for a brand channel name it in X-Goog-PageId.
+        let datasync = between(&html, "\"datasyncId\":\"", "\"").filter(|d| d.len() > 2).map(str::to_owned);
         let page_id = between(&html, "\"datasyncId\":\"", "\"").and_then(|d| {
             let (page, user) = d.split_once("||")?;
             (!user.is_empty()).then(|| page.to_owned())
@@ -558,6 +569,7 @@ impl Api {
         let session_index = between(&html, "\"SESSION_INDEX\":\"", "\"").and_then(|s| s.parse().ok()).unwrap_or(0);
         let mut session = Session::new(cookie.to_owned(), session_index, page_id);
         session.visitor_data = between(&html, "\"VISITOR_DATA\":\"", "\"").filter(|v| !v.is_empty()).map(str::to_owned);
+        session.datasync = datasync;
         Ok(session)
     }
 }
