@@ -66,13 +66,23 @@ pub struct Playlist {
 /// What to transfer.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Source {
+    /// A Spotify playlist.
     Playlist(String),
-    /// The signed-in user's Liked Songs.
+    /// The signed-in user's Liked Songs on Spotify.
     Liked,
+    /// A Deezer playlist, by its number.
+    Deezer(String),
+    /// A list of songs pasted or opened from a file, filed under a hash of it.
+    List(String),
 }
 
+/// Hosts that only send a link on to the playlist (the share buttons' short links):
+/// looked up before the link is read.
+const SHORT_HOSTS: [&str; 4] = ["link.deezer.com", "deezer.page.link", "spotify.link", "spotify.app.link"];
+
 impl Source {
-    /// An open.spotify.com playlist link, a `spotify:playlist:` URI, or a bare id.
+    /// A playlist link from Spotify (open.spotify.com, a `spotify:playlist:` URI, or a bare
+    /// id) or Deezer. A short share link is followed first (see `is_short_link`).
     pub fn parse(link: &str) -> Result<Self> {
         let link = link.trim();
         if link.ends_with("/collection/tracks") {
@@ -82,9 +92,14 @@ impl Source {
             rest
         } else if let Some((_, rest)) = link.split_once("://") {
             let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-            ensure!(matches!(host, "open.spotify.com" | "www.open.spotify.com"), crate::tr!("transfer-error-not-spotify-link"));
+            let host = host.to_ascii_lowercase();
             let path = path.split(['?', '#']).next().unwrap_or("");
-            let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty() && !p.starts_with("intl-")).collect();
+            let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+            if host == "deezer.com" || host.ends_with(".deezer.com") {
+                return super::deezer::parse(&parts);
+            }
+            ensure!(matches!(host.as_str(), "open.spotify.com" | "www.open.spotify.com"), crate::tr!("transfer-error-unknown-link"));
+            let parts: Vec<&str> = parts.into_iter().filter(|p| !p.starts_with("intl-")).collect();
             match parts[..] {
                 ["playlist", id] => id,
                 _ => bail!(crate::tr!("transfer-error-not-playlist-link")),
@@ -96,11 +111,41 @@ impl Source {
         Ok(Self::Playlist(id.to_owned()))
     }
 
-    /// The key saved progress is filed under.
-    pub fn key(&self) -> &str {
+    /// A share button's short link, which leads to the playlist's own link.
+    pub fn is_short_link(link: &str) -> bool {
+        let host = link.trim().split_once("://").map_or("", |(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(""));
+        SHORT_HOSTS.contains(&host.to_ascii_lowercase().as_str())
+    }
+
+    /// The key saved progress is filed under (a file name).
+    pub fn key(&self) -> String {
         match self {
-            Self::Playlist(id) => id,
-            Self::Liked => "liked",
+            Self::Playlist(id) => id.clone(),
+            Self::Liked => "liked".to_owned(),
+            Self::Deezer(id) => format!("deezer-{id}"),
+            Self::List(hash) => format!("list-{hash}"),
+        }
+    }
+
+    /// The source a saved transfer's key was made from.
+    pub fn parse_key(key: &str) -> Self {
+        if key == "liked" {
+            Self::Liked
+        } else if let Some(id) = key.strip_prefix("deezer-") {
+            Self::Deezer(id.to_owned())
+        } else if let Some(hash) = key.strip_prefix("list-") {
+            Self::List(hash.to_owned())
+        } else {
+            Self::Playlist(key.to_owned())
+        }
+    }
+
+    /// Where the songs come from, as the page names it ("Reading from Deezer").
+    pub fn service(&self) -> &'static str {
+        match self {
+            Self::Playlist(_) | Self::Liked => "Spotify",
+            Self::Deezer(_) => "Deezer",
+            Self::List(_) => crate::tr!("transfer-your-list"),
         }
     }
 }
@@ -646,6 +691,22 @@ mod tests {
         assert!(Source::parse("https://open.spotify.com/collection/tracks").unwrap() == Source::Liked);
         assert!(Source::parse("https://evil.com/playlist/37i9dQZF1DXcBWIGoYBM5M").is_err());
         assert!(Source::parse("https://open.spotify.com/album/37i9dQZF1DXcBWIGoYBM5M").is_err());
+    }
+
+    #[test]
+    fn other_services_links() {
+        let deezer = Source::Deezer("1313621735".into());
+        for link in ["https://www.deezer.com/en/playlist/1313621735", "https://deezer.com/playlist/1313621735?utm_source=x", "https://www.deezer.com/us/playlist/1313621735/"] {
+            assert_eq!(Source::parse(link).unwrap(), deezer, "{link}");
+        }
+        assert!(Source::parse("https://www.deezer.com/en/album/302127").is_err());
+        assert!(Source::parse("https://music.apple.com/us/playlist/x/pl.f4d106fed2bd41149aaacabb233eb5eb").is_err());
+        assert!(Source::is_short_link("https://link.deezer.com/s/30abcd"));
+        assert!(!Source::is_short_link("https://www.deezer.com/playlist/1"));
+        // Saved under a key, read back the same.
+        for s in [deezer, Source::List("abc123".into()), Source::Liked, Source::Playlist("37i9dQZF1DXcBWIGoYBM5M".into())] {
+            assert_eq!(Source::parse_key(&s.key()), s);
+        }
     }
 
     #[test]

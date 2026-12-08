@@ -181,8 +181,35 @@ pub fn sign_in(site: crate::login::Site) -> crate::login::Outcome {
     outcome
 }
 
-/// Stand-in for the desktop's file dialogs: Android's file picker isn't wired up yet, so
-/// a pick finds nothing (uploads, playlist pictures and the download folder stay as they are).
+/// Android's file picker, from a thread of the app's own (it waits for the answer): the
+/// picked file, copied into the app's cache, or `None` when nothing was picked.
+pub fn pick_file() -> Option<PathBuf> {
+    if let Err(e) = with_java(|env, activity| env.call_method(activity, "ytmPickFile", "()V", &[]).map(|_| ())) {
+        log::warn!("couldn't open the file picker: {e:#}");
+        return None;
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let answer = with_java(|env, activity| {
+            let value = env.call_method(activity, "ytmTakePickedFile", "()Ljava/lang/String;", &[])?.l()?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(String::from(env.get_string(&JString::from(value))?)))
+        });
+        match answer {
+            Ok(None) => continue,
+            Ok(Some(path)) => return (!path.is_empty()).then(|| PathBuf::from(path)),
+            Err(e) => {
+                log::warn!("file picker: {e:#}");
+                return None;
+            }
+        }
+    }
+}
+
+/// Stand-in for the desktop's file dialogs: a file is picked with Android's own picker;
+/// a folder can't be (the download folder stays as it is).
 pub mod rfd {
     use std::path::{Path, PathBuf};
 
@@ -203,10 +230,11 @@ pub mod rfd {
             self
         }
         pub fn pick_file(self) -> Option<PathBuf> {
-            None
+            super::pick_file()
         }
+        /// One file: Android's picker is asked for a single one.
         pub fn pick_files(self) -> Option<Vec<PathBuf>> {
-            None
+            super::pick_file().map(|f| vec![f])
         }
         pub fn pick_folder(self) -> Option<PathBuf> {
             None

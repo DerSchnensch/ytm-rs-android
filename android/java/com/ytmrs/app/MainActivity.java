@@ -221,6 +221,99 @@ public class MainActivity extends NativeActivity {
         return Bridge.takeSignInResult();
     }
 
+    // Android's file picker, for Rust's "open a file" (src/android/mod.rs, pick_file): the
+    // file picked is copied into the app's cache, and its path is asked for until there is
+    // one ("" when nothing was picked).
+
+    private static final int PICK_FILE = 4711;
+    private static volatile String pickedFile;
+
+    public void ytmPickFile() {
+        pickedFile = null;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, PICK_FILE);
+                } catch (Exception e) {
+                    android.util.Log.w("ytm-rs", "no file picker", e);
+                    pickedFile = "";
+                }
+            }
+        });
+    }
+
+    /** The picked file's path once there is an answer ("" for none), else null. */
+    public String ytmTakePickedFile() {
+        String s = pickedFile;
+        if (s != null) {
+            pickedFile = null;
+        }
+        return s;
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_FILE) {
+            return;
+        }
+        if (result != RESULT_OK || data == null || data.getData() == null) {
+            pickedFile = "";
+            return;
+        }
+        final Uri uri = data.getData();
+        new Thread(new Runnable() {
+            public void run() {
+                pickedFile = copyToCache(uri);
+            }
+        }).start();
+    }
+
+    /** The picked file, copied under its own name into cache/picked; "" if it can't be read. */
+    private String copyToCache(Uri uri) {
+        String name = "picked";
+        android.database.Cursor c = null;
+        try {
+            c = getContentResolver().query(uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (c != null && c.moveToFirst() && c.getString(0) != null) {
+                name = c.getString(0).replaceAll("[/\\:*?\"<>|]", "_");
+            }
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "picked file's name", e);
+        } finally {
+            if (c != null) {
+                c.close();
+            }
+        }
+        java.io.File dir = new java.io.File(getCacheDir(), "picked");
+        dir.mkdirs();
+        java.io.File out = new java.io.File(dir, name);
+        java.io.InputStream in = null;
+        java.io.OutputStream os = null;
+        try {
+            in = getContentResolver().openInputStream(uri);
+            os = new java.io.FileOutputStream(out);
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                os.write(buf, 0, n);
+            }
+            return out.getAbsolutePath();
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "couldn't read the picked file", e);
+            return "";
+        } finally {
+            try {
+                if (in != null) in.close();
+                if (os != null) os.close();
+            } catch (java.io.IOException ignored) {
+            }
+        }
+    }
+
     /** Left, top, right, bottom, in pixels: what the system bars cover of the app. */
     public int[] ytmInsets() {
         return new int[] {insetLeft, insetTop, insetRight, insetBottom};

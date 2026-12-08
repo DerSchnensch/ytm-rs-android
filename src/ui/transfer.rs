@@ -1,5 +1,6 @@
-//! The Spotify transfer: its page (pick, running, review, done), the Settings section
-//! that opens it, and the sidebar card that follows it while you browse.
+//! Importing playlists (from Spotify, Deezer, or a list of songs): its page (pick,
+//! running, review, done), the Settings section that opens it, and the sidebar card that
+//! follows it while you browse.
 
 use std::sync::atomic::Ordering;
 
@@ -13,8 +14,6 @@ use crate::theme::{self, icon};
 use crate::transfer::spotify::{Entry, Source, Track};
 use crate::transfer::{Account, Decision, Dest, Job, Phase, Search, is_likes};
 
-/// Spotify's green, for its badge.
-const SPOTIFY: Color32 = Color32::from_rgb(30, 215, 96);
 
 /// What's being set up on the start screen (kept while browsing elsewhere).
 #[derive(Default)]
@@ -56,7 +55,17 @@ pub struct Setup {
     pub signed_out_query: Option<String>,
     /// The review is open; until then the song list stays up so the matches can be looked over.
     reviewing: bool,
+    /// A pasted list of songs, and the text the list below was last made from.
+    list: String,
+    list_for: String,
+    /// The list to copy, pasted or opened from a file, once read (or why it couldn't be).
+    list_entry: Option<Result<Entry, String>>,
+    /// A file being opened: its name and text, once picked (off the UI thread).
+    file: PickedFile,
 }
+
+/// A file opened for its list of songs: its name and text (or why it couldn't be read).
+type PickedFile = std::sync::Arc<std::sync::Mutex<Option<(String, Result<String, String>)>>>;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Tab {
@@ -71,25 +80,10 @@ fn spotify_thumbs(art: &Option<String>) -> Vec<Thumb> {
     art.iter().map(|u| Thumb { url: u.clone(), width: 64, height: 64 }).collect()
 }
 
-/// The Spotify logo: a green rounded square with its three arcs.
-fn badge(ui: &Ui, rect: Rect) {
-    ui.painter().rect_filled(rect, rect.width() * 0.27, SPOTIFY);
-    let s = rect.width() / 24.0;
-    let c = rect.center();
-    let ink = Color32::from_rgb(11, 11, 11);
-    for (i, (w, y, curve)) in [(14.0, -3.2, 2.0), (11.6, 0.6, 1.6), (9.0, 4.0, 1.2)].into_iter().enumerate() {
-        let a = pos2(c.x - w / 2.0 * s, c.y + y * s);
-        let b = pos2(c.x + w / 2.0 * s, c.y + (y + 1.2) * s);
-        let mid = pos2(c.x, c.y + (y - curve) * s);
-        let pts: Vec<egui::Pos2> = (0..=12)
-            .map(|k| {
-                let t = k as f32 / 12.0;
-                let u = 1.0 - t;
-                pos2(u * u * a.x + 2.0 * u * t * mid.x + t * t * b.x, u * u * a.y + 2.0 * u * t * mid.y + t * t * b.y)
-            })
-            .collect();
-        ui.painter().add(egui::Shape::line(pts, egui::Stroke::new((2.3 - 0.25 * i as f32) * s, ink)));
-    }
+/// The import's badge: a list with a plus on a rounded square in the accent color.
+fn badge(ui: &Ui, rect: Rect, accent: Color32) {
+    ui.painter().rect_filled(rect, rect.width() * 0.27, accent);
+    icon_at(ui, rect.center(), icon::LIST_PLUS, rect.width() * 0.55, widgets::contrast(accent));
 }
 
 fn radio(ui: &Ui, center: egui::Pos2, on: f32, accent: Color32) {
@@ -131,7 +125,7 @@ fn big_button(ui: &mut Ui, label: &str, accent: Color32, enabled: bool, width: f
 }
 
 fn breadcrumb(app: &mut App, ui: &mut Ui) {
-    let g = widgets::galley(ui, &[crate::tr!("settings-title"), crate::tr!("settings-connections"), crate::tr!("transfer-title")].join(" › "), theme::regular(13.0), theme::text_dim(), 400.0);
+    let g = widgets::galley(ui, &[crate::tr!("settings-title"), crate::tr!("settings-connections"), crate::tr!("transfer-import-title")].join(" › "), theme::regular(13.0), theme::text_dim(), 400.0);
     let (rect, resp) = ui.allocate_exact_size(g.size(), Sense::click());
     let resp = named(resp, crate::tr!("transfer-back-settings")).on_hover_cursor(egui::CursorIcon::PointingHand);
     let c = if resp.hovered() { theme::text() } else { theme::text_dim() };
@@ -206,12 +200,12 @@ fn setup(app: &mut App, ui: &mut Ui) {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-        badge(ui, r);
+        badge(ui, r, app.accent_color());
         ui.add_space(6.0);
-        ui.label(RichText::new(crate::tr!("transfer-title")).font(theme::bold(30.0)).color(theme::text()));
+        ui.label(RichText::new(crate::tr!("transfer-import-title")).font(theme::bold(30.0)).color(theme::text()));
     });
     ui.add_space(4.0);
-    dim(ui, crate::tr!("transfer-intro"));
+    dim(ui, crate::tr!("transfer-import-intro"));
     ui.add_space(18.0);
 
     if !app.logged_in {
@@ -268,8 +262,10 @@ fn setup(app: &mut App, ui: &mut Ui) {
         xfer.lookup.lock().unwrap().clone().filter(|(l, _)| *l == app.xfer.link.trim())
     };
     let pasted = link_entry.as_ref().and_then(|(_, r)| r.as_ref()?.as_ref().ok().cloned());
+    take_list(app);
+    let listed = app.xfer.list_entry.as_ref().and_then(|r| r.as_ref().ok().cloned());
     let chosen: Option<Entry> = match &app.xfer.picked {
-        Some(s) => library.iter().chain(pasted.iter()).find(|e| &e.source == s).cloned(),
+        Some(s) => library.iter().chain(pasted.iter()).chain(listed.iter()).find(|e| &e.source == s).cloned(),
         None => None,
     };
     let chosen = chosen.or_else(|| pasted.clone());
@@ -312,7 +308,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
                     }
                 }
                 ui.add_space(14.0);
-                dim(ui, crate::tr!("transfer-paste-link"));
+                dim(ui, crate::tr!("transfer-paste-any-link"));
                 ui.add_space(6.0);
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
                 ui.painter().rect_filled(rect, theme::corner(10.0), theme::glass(0.08));
@@ -320,7 +316,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
                 let edit = ui.put(
                     inner,
                     egui::TextEdit::singleline(&mut app.xfer.link)
-                        .hint_text(RichText::new("https://open.spotify.com/playlist/…").color(theme::text_faint()))
+                        .hint_text(RichText::new("https://www.deezer.com/playlist/…").color(theme::text_faint()))
                         .font(theme::regular(14.0))
                         .frame(egui::Frame::NONE)
                         .align(egui::Align2::LEFT_CENTER)
@@ -347,6 +343,8 @@ fn setup(app: &mut App, ui: &mut Ui) {
                     }
                     None => {}
                 }
+                ui.add_space(18.0);
+                list_input(app, ui, chosen.as_ref(), accent);
                 ui.add_space(14.0);
             });
         } else {
@@ -422,6 +420,82 @@ fn setup(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// "Deezer playlist", "Spotify playlist".
+fn service_playlist(s: &Source) -> String {
+    crate::tr!("transfer-service-playlist", service = s.service())
+}
+
+/// A file picked with Open a file, once it's read: it becomes the list to copy.
+fn take_list(app: &mut App) {
+    let Some((name, text)) = app.xfer.file.lock().unwrap().take() else { return };
+    let entry = text.map_err(|e| crate::tr!("transfer-error-file", error = e.as_str())).and_then(|text| app.transfer.add_list(&name, &text));
+    if let Ok(e) = &entry {
+        app.xfer.picked = Some(e.source.clone());
+        // The pasted text no longer stands for the list.
+        app.xfer.list.clear();
+        app.xfer.list_for.clear();
+    }
+    app.xfer.list_entry = Some(entry);
+}
+
+/// Pasting a list of songs, or opening a file of them: one "Artist - Title" a line, or an
+/// export's CSV. Read as it changes; the list then shows as a choice, as a link does.
+fn list_input(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color32) {
+    ui.horizontal(|ui| {
+        dim(ui, crate::tr!("transfer-paste-list"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if pill(ui, crate::tr!("transfer-open-file"), Some(icon::FOLDER_OPEN), false).clicked() {
+                let (slot, ctx) = (app.xfer.file.clone(), ui.ctx().clone());
+                std::thread::spawn(move || {
+                    #[cfg(not(target_os = "android"))]
+                    use rfd::FileDialog;
+                    #[cfg(target_os = "android")]
+                    use crate::android::rfd::FileDialog;
+                    let Some(path) = FileDialog::new().add_filter("Song lists", &["csv", "txt", "tsv"]).pick_file() else { return };
+                    let name = path.file_stem().map_or_else(|| crate::tr!("transfer-list-name").to_owned(), |s| s.to_string_lossy().into_owned());
+                    let text = std::fs::read(&path).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| e.to_string());
+                    *slot.lock().unwrap() = Some((name, text));
+                    ctx.request_repaint();
+                });
+            }
+        });
+    });
+    ui.add_space(4.0);
+    ui.label(RichText::new(crate::tr!("transfer-list-desc")).font(theme::regular(12.0)).color(theme::text_faint()));
+    ui.add_space(6.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
+    ui.painter().rect_filled(rect, theme::corner(10.0), theme::glass(0.08));
+    let inner = rect.shrink2(vec2(14.0, 8.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+    egui::ScrollArea::vertical().id_salt("xfer-list-text").max_height(inner.height()).auto_shrink([false, false]).show(&mut child, |ui| {
+        ui.add(
+            egui::TextEdit::multiline(&mut app.xfer.list)
+                .hint_text(RichText::new(crate::tr!("transfer-paste-list-hint")).color(theme::text_faint()))
+                .font(theme::regular(14.0))
+                .frame(egui::Frame::NONE)
+                .desired_rows(4)
+                .desired_width(inner.width()),
+        );
+    });
+    if app.xfer.list != app.xfer.list_for {
+        app.xfer.list_for = app.xfer.list.clone();
+        app.xfer.list_entry = (!app.xfer.list.trim().is_empty()).then(|| app.transfer.add_list(crate::tr!("transfer-list-name"), &app.xfer.list));
+        app.xfer.picked = app.xfer.list_entry.as_ref().and_then(|r| r.as_ref().ok()).map(|e| e.source.clone());
+    }
+    match &app.xfer.list_entry {
+        Some(Err(e)) => {
+            ui.add_space(8.0);
+            ui.label(RichText::new(e).font(theme::regular(13.0)).color(theme::RED));
+        }
+        Some(Ok(e)) => {
+            ui.add_space(8.0);
+            let e = e.clone();
+            source_row(app, ui, &e, chosen.is_some_and(|c| c.source == e.source), accent);
+        }
+        None => {}
+    }
+}
+
 /// Liked Songs, or a playlist called that: offered as Liked Music.
 fn likes_like(e: &Entry) -> bool {
     e.source == Source::Liked || is_likes(&e.name)
@@ -443,6 +517,9 @@ fn source_row(app: &mut App, ui: &mut Ui, e: &Entry, selected: bool, accent: Col
     if e.source == Source::Liked {
         ui.painter().rect_filled(img, theme::corner(8.0), Color32::from_rgb(80, 56, 200));
         widgets::heart(ui, img.center(), 22.0, 1.0, Color32::WHITE, Color32::WHITE);
+    } else if matches!(e.source, Source::List(_)) {
+        ui.painter().rect_filled(img, theme::corner(8.0), theme::glass(0.12));
+        icon_at(ui, img.center(), icon::LIST_PLUS, 22.0, theme::text());
     } else {
         paint_cover(ui, img, &spotify_thumbs(&e.art), 8.0, 1.0);
     }
@@ -452,10 +529,11 @@ fn source_row(app: &mut App, ui: &mut Ui, e: &Entry, selected: bool, accent: Col
     let meta = match (&e.source, e.count) {
         (Source::Liked, Some(n)) => numbered(crate::tr!("nav-songs"), n),
         (Source::Liked, None) => crate::tr!("nav-liked-songs").to_owned(),
-        (_, Some(n)) if !e.owner.is_empty() => format!("{} · {} · {}", crate::tr!("transfer-playlist"), e.owner, numbered(crate::tr!("nav-songs"), n)),
-        (_, Some(n)) => format!("{} · {}", crate::tr!("transfer-playlist"), numbered(crate::tr!("nav-songs"), n)),
-        _ if !e.owner.is_empty() => format!("{} · {}", crate::tr!("transfer-playlist"), e.owner),
-        _ => crate::tr!("transfer-playlist").to_owned(),
+        (Source::List(_), Some(n)) => format!("{} · {}", crate::tr!("transfer-song-list"), numbered(crate::tr!("nav-songs"), n)),
+        (s, Some(n)) if !e.owner.is_empty() => format!("{} · {} · {}", service_playlist(s), e.owner, numbered(crate::tr!("nav-songs"), n)),
+        (s, Some(n)) => format!("{} · {}", service_playlist(s), numbered(crate::tr!("nav-songs"), n)),
+        (s, _) if !e.owner.is_empty() => format!("{} · {}", service_playlist(s), e.owner),
+        (s, _) => service_playlist(s),
     };
     text_at(ui, pos2(x, rect.center().y + 2.0), &meta, theme::regular(13.0), theme::text_dim(), tw);
     radio(ui, pos2(rect.right() - 22.0, rect.center().y), s, accent);
@@ -513,7 +591,11 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
     let src = chosen.map(|c| c.source.clone());
     if app.xfer.name_for != src {
         if let Some(c) = chosen {
-            app.xfer.name = crate::tr!("transfer-from-spotify", name = c.name.as_str());
+            // A pasted list's name is already the user's; a playlist's says where it came from.
+            app.xfer.name = match c.source {
+                Source::List(_) => c.name.clone(),
+                _ => crate::tr!("transfer-name-from", name = c.name.as_str(), service = c.source.service()),
+            };
             app.xfer.to_liked = likes_like(c);
         }
         app.xfer.name_for = src;
@@ -522,7 +604,7 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
     if liked_offer {
         small_caps(ui, 3, crate::tr!("transfer-step-where"));
         for (to_liked, title, desc) in [
-            (true, crate::tr!("transfer-dest-liked"), crate::tr!("transfer-dest-liked-desc")),
+            (true, crate::tr!("transfer-dest-liked"), crate::tr!("transfer-dest-liked-order")),
             (false, crate::tr!("transfer-dest-new"), crate::tr!("transfer-private-playlist")),
         ] {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::click());
@@ -555,7 +637,7 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
     ui.put(
         inner,
         egui::TextEdit::singleline(&mut app.xfer.name)
-            .hint_text(RichText::new(crate::tr!("transfer-name-hint")).color(theme::text_faint()))
+            .hint_text(RichText::new(crate::tr!("transfer-name-same")).color(theme::text_faint()))
             .font(theme::regular(14.0))
             .frame(egui::Frame::NONE)
             .align(egui::Align2::LEFT_CENTER)
@@ -576,7 +658,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
     ui.add_space(6.0);
     breadcrumb(app, ui);
     let title = match job.phase {
-        Phase::Reading if job.name.is_empty() => crate::tr!("transfer-reading-spotify").to_owned(),
+        Phase::Reading if job.name.is_empty() => crate::tr!("transfer-reading-from", service = job.source.service()),
         Phase::Reading => crate::tr!("transfer-reading-name", name = job.name.as_str()),
         Phase::Saving => match &job.dest {
             Dest::Liked => crate::tr!("transfer-adding-liked").to_owned(),
@@ -621,7 +703,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
     let total = job.tracks.len();
     let searched = job.searched();
     let (big, of, frac, eta) = match job.phase {
-        Phase::Reading => (fmt_n(job.read.0), progress_of(job.read.1, crate::tr!("transfer-read-from-spotify")), job.read.0 as f32 / job.read.1.max(1) as f32, None),
+        Phase::Reading => (fmt_n(job.read.0), progress_of(job.read.1, &crate::tr!("transfer-read-from", service = job.source.service())), job.read.0 as f32 / job.read.1.max(1) as f32, None),
         Phase::Saving if job.waiting => ("…".to_owned(), crate::tr!("transfer-waiting-for-likes").to_owned(), 0.0, None),
         Phase::Saving if let Some((done, of)) = job.redo => (
             fmt_n(done),
@@ -673,8 +755,8 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
         // Steps
         let steps = [
             (Phase::Reading, match job.read_secs {
-                Some(s) => format!("{} · {}", crate::tr!("transfer-read-from-spotify"), crate::tr!("transfer-seconds", count = format!("{s:.1}"))),
-                None => crate::tr!("transfer-read-from-spotify").to_owned(),
+                Some(s) => format!("{} · {}", crate::tr!("transfer-read-from", service = job.source.service()), crate::tr!("transfer-seconds", count = format!("{s:.1}"))),
+                None => crate::tr!("transfer-read-from", service = job.source.service()),
             }),
             (Phase::Searching, crate::tr!("transfer-search-youtube").to_owned()),
             (Phase::Checking, crate::tr!("transfer-check-doubtful").to_owned()),
@@ -759,7 +841,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
     let mut acts = Vec::new();
     egui::Frame::new().fill(theme::glass_panel(0.04)).corner_radius(theme::panel_radius()).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        list_header(ui);
+        list_header(ui, job.source.service());
         if rows.is_empty() {
             ui.add_space(10.0);
             dim(ui, crate::tr!("nav-empty"));
@@ -820,12 +902,13 @@ fn columns(rect: Rect) -> (f32, f32, f32, f32, f32) {
     (num, sp, arrow, yt, status.max(yt + 40.0))
 }
 
-fn list_header(ui: &mut Ui) {
+fn list_header(ui: &mut Ui, service: &str) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     let (num, sp, _, yt, status) = columns(rect);
     let c = theme::text_faint();
     let f = theme::bold(11.0);
-    for (x, t) in [(num, "#"), (sp, "SPOTIFY"), (yt, "YOUTUBE MUSIC"), (status, &crate::tr!("settings-status").to_uppercase())] {
+    let service = service.to_uppercase();
+    for (x, t) in [(num, "#"), (sp, service.as_str()), (yt, "YOUTUBE MUSIC"), (status, &crate::tr!("settings-status").to_uppercase())] {
         ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, t, f.clone(), c);
     }
 }
@@ -1029,7 +1112,7 @@ fn review(app: &mut App, ui: &mut Ui) {
                     Decision::Keep => crate::tr!("transfer-review-kept"),
                     Decision::Pick(_) => crate::tr!("transfer-review-picked"),
                 }).map_or_else(String::new, |label| format!(" · {label}"));
-                ui.painter().text(pos2(x, head.top() + 1.0), Align2::LEFT_TOP, format!("{}{state}", crate::tr!("transfer-on-spotify-index", current = fmt_n(at + 1), total = fmt_n(total))).to_uppercase(), theme::bold(11.5), theme::text_faint());
+                ui.painter().text(pos2(x, head.top() + 1.0), Align2::LEFT_TOP, format!("{}{state}", crate::tr!("transfer-on-service-index", service = job.source.service(), current = fmt_n(at + 1), total = fmt_n(total))).to_uppercase(), theme::bold(11.5), theme::text_faint());
                 text_at(ui, pos2(x, head.top() + 17.0), &sp.name, theme::bold(21.0), theme::text(), tw);
                 let r = text_at(ui, pos2(x, head.top() + 45.0), &sp.artist_line(), theme::regular(14.0), theme::text_dim(), tw - 100.0);
                 if sp.local {
@@ -1417,17 +1500,17 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
     let account = xfer.account.lock().unwrap().clone();
     let mut open = false;
     section(ui, crate::tr!("transfer-import"), None, None, |ui| {
-        if !filter_show(ui, &format!("{} {}", crate::tr!("transfer-title"), crate::tr!("transfer-intro"))) {
+        if !filter_show(ui, &format!("{} {}", crate::tr!("transfer-import-title"), crate::tr!("transfer-import-intro"))) {
             return;
         }
         let w = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(vec2(w, 78.0), Sense::hover());
         let b = Rect::from_min_size(pos2(rect.left(), rect.center().y - 22.0), vec2(44.0, 44.0));
-        badge(ui, b);
+        badge(ui, b, app.accent_color());
         let x = b.right() + 16.0;
         let tw = rect.right() - x - 120.0;
-        ui.painter().text(pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, crate::tr!("transfer-title"), theme::semibold(14.5), theme::text());
-        let intro = crate::tr!("transfer-intro");
+        ui.painter().text(pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, crate::tr!("transfer-import-title"), theme::semibold(14.5), theme::text());
+        let intro = crate::tr!("transfer-import-intro");
         let g = widgets::galley_wrapped(ui, intro, theme::regular(12.5), theme::text_dim(), tw, 2);
         let pos = pos2(x, rect.center().y + 2.0);
         widgets::galley_tipped(ui, pos, g, theme::text_dim(), intro);
@@ -1479,9 +1562,9 @@ pub fn sidebar_card(app: &mut App, ui: &mut Ui, collapsed: bool, fade: f32, icon
     let accent = app.accent_color();
     ui.add_space(6.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::click());
-    let mut resp = named(resp, crate::tr!("transfer-short-title")).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut resp = named(resp, crate::tr!("transfer-import-short")).on_hover_cursor(egui::CursorIcon::PointingHand);
     if collapsed {
-        resp = resp.on_hover_text(crate::tr!("transfer-sidebar-status", status = status.as_str()));
+        resp = resp.on_hover_text(crate::tr!("transfer-import-status", status = status.as_str()));
     } else if needs_review {
         resp = resp.on_hover_text(crate::tr!("transfer-sidebar-review-tip"));
     }
@@ -1489,11 +1572,11 @@ pub fn sidebar_card(app: &mut App, ui: &mut Ui, collapsed: bool, fade: f32, icon
     ui.painter().rect_filled(rect, theme::corner(12.0), theme::glass(0.06 + 0.04 * h));
     ui.painter().rect_stroke(rect, theme::corner(12.0), egui::Stroke::new(1.0, theme::glass(0.10)), egui::StrokeKind::Inside);
     let b = Rect::from_center_size(pos2(rect.left() + icon_x, rect.top() + 22.0), vec2(20.0, 20.0));
-    badge(ui, b);
+    badge(ui, b, accent);
     if fade > 0.0 {
         let c = theme::with_alpha(theme::text(), fade);
         let st = ui.painter().text(pos2(rect.right() - 12.0, rect.top() + 22.0), Align2::RIGHT_CENTER, &status, theme::regular(12.0), theme::with_alpha(if needs_review { accent } else { theme::text_dim() }, fade));
-        text_at(ui, pos2(rect.left() + 48.0, rect.top() + 14.0), crate::tr!("transfer-short-title"), theme::semibold(13.0), c, st.left() - rect.left() - 56.0);
+        text_at(ui, pos2(rect.left() + 48.0, rect.top() + 14.0), crate::tr!("transfer-import-short"), theme::semibold(13.0), c, st.left() - rect.left() - 56.0);
     }
     let bar = Rect::from_min_max(pos2(rect.left() + 12.0, rect.bottom() - 14.0), pos2(rect.right() - 12.0, rect.bottom() - 10.0));
     ui.painter().rect_filled(bar, 2.0, theme::glass(0.14));
@@ -1534,16 +1617,16 @@ pub fn poll(app: &mut App, ctx: &egui::Context, now: f64) {
     }
     let on_page = app.page == Page::Transfer;
     match &phase {
-        Some(Phase::Review) if !on_page => app.toast(crate::tr!("transfer-review-notice", count = fmt_n(doubts))),
+        Some(Phase::Review) if !on_page => app.toast(crate::tr!("transfer-import-review", count = fmt_n(doubts))),
         Some(Phase::Done) => {
             // Liked Music and the sidebar's playlists changed.
             app.request_library();
             app.request_liked(true);
             if !on_page {
-                app.toast(crate::tr!("transfer-complete-notice", name = name.as_str()));
+                app.toast(crate::tr!("transfer-import-complete", name = name.as_str()));
             }
         }
-        Some(Phase::Failed(_)) if !on_page => app.toast(crate::tr!("transfer-failed-notice")),
+        Some(Phase::Failed(_)) if !on_page => app.toast(crate::tr!("transfer-import-failed")),
         _ => {}
     }
     app.xfer.seen = phase;

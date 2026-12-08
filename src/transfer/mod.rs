@@ -1,11 +1,14 @@
-//! Copy a Spotify playlist, or Liked Songs, into YouTube Music (spot2ytm, built in).
+//! Copy a playlist into YouTube Music: from Spotify (a playlist, or Liked Songs; spot2ytm,
+//! built in), from Deezer, or a list of songs pasted or opened from a file.
 //!
 //! A transfer runs on the network runtime while the app keeps playing: read the
-//! Spotify playlist, search YouTube Music for every song a few at a time, search the
+//! playlist, search YouTube Music for every song a few at a time, search the
 //! doubtful ones again, let the user review what's still doubtful, then create a
 //! private playlist or like the songs. The UI reads the shared [`Job`] each frame.
 //! Progress is saved as it goes, so quitting or losing the connection never repeats work.
 
+pub mod deezer;
+pub mod list;
 pub mod spotify;
 
 use std::collections::HashSet;
@@ -207,6 +210,8 @@ pub struct Transfer {
     pub account: Mutex<Account>,
     pub resumable: Mutex<Option<Resumable>>,
     pub lookup: Mutex<Option<Lookup>>,
+    /// Lists of songs pasted or opened this session, by key: a name and the songs.
+    lists: Mutex<std::collections::HashMap<String, (String, Vec<Track>)>>,
     /// Spotify sign-in window open.
     pub signing_in: AtomicBool,
     /// Bumped on every sign-in or sign-out, so a slow account read can't undo a newer one.
@@ -246,6 +251,7 @@ impl Transfer {
             job: Mutex::new(None),
             account: Mutex::new(if crate::vault::get(VAULT, data_dir).is_some() { Account::Unknown } else { Account::SignedOut }),
             lookup: Mutex::new(None),
+            lists: Mutex::default(),
             resumable: Mutex::new(None),
             signing_in: AtomicBool::new(false),
             account_gen: Default::default(),
@@ -266,7 +272,7 @@ impl Transfer {
     fn find_resumable(&self) -> Option<Resumable> {
         let newest = std::fs::read_dir(self.dir()).ok()?.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())?;
         let s: Saved = serde_json::from_slice(&std::fs::read(newest.path()).ok()?).ok()?;
-        let source = if s.key == "liked" { Source::Liked } else { Source::Playlist(s.key.clone()) };
+        let source = Source::parse_key(&s.key);
         Some(Resumable {
             source,
             name: s.name,
@@ -362,26 +368,35 @@ impl Transfer {
             if slot.as_ref().is_some_and(|(l, _)| *l == link) {
                 return;
             }
-            let source = match Source::parse(&link) {
-                Ok(s) => s,
-                Err(e) => {
-                    *slot = (!link.is_empty()).then(|| (link, Some(Err(e.to_string()))));
-                    return;
+            // A share button's short link is followed first, off this thread.
+            if !Source::is_short_link(&link) {
+                match Source::parse(&link) {
+                    Ok(Source::Liked) => {
+                        *slot = Some((link, Some(Ok(liked_entry()))));
+                        return;
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        *slot = (!link.is_empty()).then(|| (link, Some(Err(e.to_string()))));
+                        return;
+                    }
                 }
-            };
-            if source == Source::Liked {
-                let entry = spotify::Entry { source, name: crate::tr!("transfer-liked-songs").into(), owner: String::new(), count: None, art: None };
-                *slot = Some((link, Some(Ok(entry))));
-                return;
             }
             *slot = Some((link.clone(), None));
         }
         let this = self.clone();
         rt.spawn(async move {
             let res = async {
-                let Source::Playlist(id) = Source::parse(&link)? else { unreachable!() };
-                let client = spotify::Client::connect(this.cookie().as_deref(), &this.data_dir).await?;
-                client.playlist_info(&id).await
+                let source = if Source::is_short_link(&link) { follow_short_link(&link).await? } else { Source::parse(&link)? };
+                match source {
+                    Source::Playlist(id) => {
+                        let client = spotify::Client::connect(this.cookie().as_deref(), &this.data_dir).await?;
+                        client.playlist_info(&id).await
+                    }
+                    Source::Deezer(id) => deezer::info(&id).await,
+                    Source::Liked => Ok(liked_entry()),
+                    Source::List(_) => bail!(crate::tr!("transfer-error-unknown-link")),
+                }
             }
             .await
             .map_err(|e| e.to_string());
@@ -392,6 +407,18 @@ impl Transfer {
             drop(slot);
             this.wake();
         });
+    }
+
+    /// A list of songs (pasted, or a file's text) as something to copy, named `name`.
+    pub fn add_list(&self, name: &str, text: &str) -> Result<spotify::Entry, String> {
+        let tracks = list::parse(text);
+        if tracks.is_empty() {
+            return Err(crate::tr!("transfer-error-list-empty").to_owned());
+        }
+        let key = list::key(&tracks);
+        let count = tracks.len();
+        self.lists.lock().unwrap().insert(key.clone(), (name.to_owned(), tracks));
+        Ok(spotify::Entry { source: Source::List(key), name: name.to_owned(), owner: String::new(), count: Some(count), art: None })
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -641,18 +668,26 @@ impl Transfer {
             }),
             None => {
                 let t = Instant::now();
-                let cookie = self.cookie();
-                anyhow::ensure!(cookie.is_some() || source != Source::Liked, crate::tr!("transfer-error-liked-signed-out"));
-                let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
                 let progress = |done: usize, total: usize| {
                     self.with_job(|j| j.read = (done, total));
                     self.wake();
                 };
-                let playlist = match &source {
-                    Source::Playlist(id) => client.playlist(id, progress).await?,
-                    Source::Liked => client.liked(progress).await?,
+                let mut playlist = match &source {
+                    Source::Playlist(_) | Source::Liked => {
+                        let cookie = self.cookie();
+                        anyhow::ensure!(cookie.is_some() || source != Source::Liked, crate::tr!("transfer-error-liked-signed-out"));
+                        let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
+                        match &source {
+                            Source::Playlist(id) => client.playlist(id, progress).await?,
+                            _ => client.liked(progress).await?,
+                        }
+                    }
+                    Source::Deezer(id) => deezer::playlist(id, progress).await?,
+                    Source::List(key) => {
+                        let (name, tracks) = self.lists.lock().unwrap().get(key).cloned().context(crate::tr!("transfer-error-list-again"))?;
+                        spotify::Playlist { name, tracks, skipped: 0 }
+                    }
                 };
-                let mut playlist = playlist;
                 // Dev hook: YTM_TRANSFER_LIMIT=<n> keeps the first n songs.
                 if let Some(n) = std::env::var("YTM_TRANSFER_LIMIT").ok().and_then(|n| n.parse().ok()) {
                     playlist.tracks.truncate(n);
@@ -752,7 +787,7 @@ impl Transfer {
         self.wake();
         let (ids, picked, dest) = self.with_job(|j| {
             if j.dest == Dest::Playlist(String::new()) {
-                j.dest = Dest::Playlist(crate::tr!("transfer-from-spotify", name = j.name.as_str()));
+                j.dest = Dest::Playlist(crate::tr!("transfer-name-from", name = j.name.as_str(), service = j.source.service()));
             }
             let mut seen = HashSet::new();
             let ids: Vec<String> = j.results.iter().filter_map(Search::track).filter(|t| seen.insert(t.id.clone())).map(|t| t.id.clone()).collect();
@@ -979,10 +1014,25 @@ impl Transfer {
     }
 }
 
-impl Source {
-    fn parse_key(key: &str) -> Self {
-        if key == "liked" { Source::Liked } else { Source::Playlist(key.to_owned()) }
+/// Spotify's Liked Songs, as a choice on the page.
+fn liked_entry() -> spotify::Entry {
+    spotify::Entry { source: Source::Liked, name: crate::tr!("transfer-liked-songs").into(), owner: String::new(), count: None, art: None }
+}
+
+/// Where a share button's short link leads: the redirect's end, or failing that (a page
+/// that sends you on by script) the first playlist link in the page.
+async fn follow_short_link(link: &str) -> Result<Source> {
+    let http = crate::proxy::apply(reqwest::Client::builder()).timeout(Duration::from_secs(15)).build()?;
+    let resp = http.get(link).send().await?.error_for_status().context("the link didn't open")?;
+    let end = resp.url().to_string();
+    if let Ok(s) = Source::parse(&end) {
+        return Ok(s);
     }
+    let page = resp.text().await.unwrap_or_default();
+    page.split(['"', '\'', '<', '>', ' ', '\\'])
+        .filter(|s| s.starts_with("https://") && (s.contains("deezer.com/") || s.contains("open.spotify.com/")))
+        .find_map(|s| Source::parse(s).ok())
+        .context(crate::tr!("transfer-error-unknown-link"))
 }
 
 /// A signed-in request, tried up to three times: YouTube Music now and then refuses one
