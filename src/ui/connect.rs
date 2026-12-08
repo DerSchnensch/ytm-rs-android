@@ -1,18 +1,23 @@
-//! Your other devices (see `crate::connect`): what this device plays goes to them as it
-//! changes, what they ask (pause, skip, seek, move playback here or there) is done, and
-//! the "Play on" menu lists them with what they play.
+//! Your other devices (see `crate::connect`), working together as with Spotify Connect.
 //!
-//! Once playback moved from here to another device, this one is its remote, as with
-//! Spotify Connect: the player shows what plays there, and play, pause, skips, seeks and
-//! songs picked here go there, until playback comes back (Play here, or picking an
-//! output of this device) or that device leaves.
+//! One device plays; the others are its remotes. A remote shows what plays there (the
+//! song, its time, play or pause, the queue, volume, shuffle and repeat) and what's done
+//! on it is done there: a song picked, play and pause, skips, seeks, the queue changed,
+//! volume, shuffle and repeat.
+//!
+//! A device becomes a remote when playback moves from it to another (picking that device
+//! in Play on), or by itself when nothing played on it for a while and another of your
+//! devices plays. It stops being one when playback comes back (Play here, or picking one
+//! of its own outputs) or the other device leaves.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use egui::{Rect, Sense, Ui, pos2, vec2};
 
+use super::queue::Repeat;
 use super::{App, theme, widgets};
-use crate::connect::{Cmd, Connect, Event, Handoff, Kind, State};
+use crate::connect::{Cmd, Connect, Event, Handoff, Kind, Loop, PlayQueue, State};
 
 /// How often what plays is said again while it plays, besides on every change.
 const EVERY: Duration = Duration::from_secs(10);
@@ -21,14 +26,18 @@ const RETRY: Duration = Duration::from_secs(120);
 /// How long what was asked of the device this one is a remote for shows here before
 /// that device says where it is itself.
 const TRUST: Duration = Duration::from_secs(3);
+/// A device where nothing played for this long becomes the remote of another of your
+/// devices that plays.
+const IDLE: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct Session {
     conn: Option<Connect>,
     pub peers: Vec<Peer>,
-    /// What was last said: the song, whether it played, where, when, and the device
-    /// this one was a remote for.
-    sent: Option<Sent>,
+    /// What was last said, and when.
+    sent: Option<(State, Instant)>,
+    /// The queue last said (see `print`).
+    queue_sent: Option<u64>,
     /// Not tried again before then.
     off_until: Option<Instant>,
     /// The device this one is a remote for: what plays there shows here, and what's
@@ -36,12 +45,29 @@ pub struct Session {
     elsewhere: Option<String>,
     /// What was last asked of it, shown until it says so itself (or for `TRUST`).
     asked: Option<(State, Instant)>,
+    /// As a remote: the queue here as it came from there (or went there), to tell a
+    /// change made here (see `edit_print`).
+    queue_seen: Option<u64>,
+    /// As a remote: the volume and repeat shown from there, and when they were last
+    /// changed here.
+    volume_seen: Option<f32>,
+    repeat_seen: Option<Repeat>,
+    changed_here: Option<Instant>,
+    /// This device's own volume, put back when it stops being a remote.
+    own_volume: Option<f32>,
+    /// When something last played on this device.
+    played_here: Option<Instant>,
 }
 
 impl Session {
     /// This device is a remote for another, playing nothing itself.
     pub fn elsewhere(&self) -> bool {
         self.elsewhere.is_some()
+    }
+
+    /// This device's own volume, while its slider shows another's.
+    pub fn own_volume(&self) -> Option<f32> {
+        self.own_volume
     }
 
     /// The name of the device this one is a remote for.
@@ -51,16 +77,14 @@ impl Session {
     }
 }
 
-/// The song said (its id), whether it played, where, when, and the device this one was
-/// a remote for.
-type Sent = (Option<String>, bool, Duration, Instant, Option<String>);
-
 pub struct Peer {
     pub id: String,
     pub name: String,
     pub kind: Kind,
     /// Where it is, and when (here) it said so.
     pub state: Option<(State, Instant)>,
+    /// Its queue, as it last said.
+    queue: Option<PlayQueue>,
 }
 
 impl Peer {
@@ -68,6 +92,22 @@ impl Peer {
     pub fn playing(&self) -> Option<(&crate::model::Track, bool)> {
         let (s, _) = self.state.as_ref()?;
         Some((s.track.as_ref()?, s.playing))
+    }
+}
+
+fn to_loop(r: Repeat) -> Loop {
+    match r {
+        Repeat::Off => Loop::Off,
+        Repeat::All => Loop::All,
+        Repeat::One => Loop::One,
+    }
+}
+
+fn from_loop(l: Loop) -> Repeat {
+    match l {
+        Loop::Off => Repeat::Off,
+        Loop::All => Repeat::All,
+        Loop::One => Repeat::One,
     }
 }
 
@@ -127,10 +167,12 @@ pub fn tick(app: &mut App) {
         multicast(true);
         app.connect.conn = Some(Connect::start(&app.backend, device_name(), kind()));
         app.connect.sent = None;
+        app.connect.queue_sent = None;
     }
     while let Some(e) = app.connect.conn.as_ref().and_then(Connect::try_recv) {
         on_event(app, e);
     }
+    join_in(app);
     follow(app);
     share(app);
 }
@@ -139,10 +181,11 @@ fn on_event(app: &mut App, e: Event) {
     match e {
         Event::Joined { id, name, kind } => {
             app.connect.peers.retain(|p| p.id != id);
-            app.connect.peers.push(Peer { id, name, kind, state: None });
+            app.connect.peers.push(Peer { id, name, kind, state: None, queue: None });
             app.connect.peers.sort_by_key(|p| p.name.to_lowercase());
             // Said again to everyone, the newcomer included.
             app.connect.sent = None;
+            app.connect.queue_sent = None;
         }
         Event::Left { id } => {
             if app.connect.elsewhere.as_deref() == Some(id.as_str()) {
@@ -155,8 +198,20 @@ fn on_event(app: &mut App, e: Event) {
                 p.state = Some((*state, at));
             }
         }
+        Event::Queue { id, queue } => {
+            if app.connect.elsewhere.as_deref() == Some(id.as_str()) {
+                show_queue(app, &queue);
+            }
+            if let Some(p) = app.connect.peers.iter_mut().find(|p| p.id == id) {
+                p.queue = Some(*queue);
+            }
+        }
         // A guest in a Jam follows its host, not a remote.
-        Event::Cmd { .. } | Event::Take { .. } | Event::Handoff { .. } if app.jam.guest() => {}
+        Event::Cmd { .. } | Event::Take { .. } | Event::Handoff { .. } | Event::Edit { .. } if app.jam.guest() => {}
+        Event::Edit { id, queue } => {
+            log::debug!("connect: {} changed the queue", peer_name(app, &id));
+            edit_queue(app, *queue);
+        }
         Event::Cmd { id, cmd } => match cmd {
             Cmd::Toggle => {
                 log::debug!("connect: {} asks to play or pause", peer_name(app, &id));
@@ -170,16 +225,19 @@ fn on_event(app: &mut App, e: Event) {
             Cmd::Next => app.next(),
             Cmd::Prev => app.prev(),
             Cmd::Seek { pos } => app.seek_to(Duration::from_millis(pos)),
+            Cmd::Volume { v } => app.audio.set_volume(v.clamp(0.0, 1.0)),
+            Cmd::Shuffle => app.toggle_shuffle(),
+            Cmd::Repeat { mode } => app.queue.repeat = from_loop(mode),
         },
         Event::Take { id } => play_there(app, &id),
         Event::Handoff { id, handoff } => {
             // It plays here now, not there.
-            app.connect.elsewhere = None;
-            app.connect.asked = None;
+            release_quietly(app);
             let name = peer_name(app, &id);
             log::info!("connect: playback moved here from {name}");
             app.adopt_handoff(handoff.queue, handoff.index, Duration::from_millis(handoff.pos), handoff.playing);
             app.connect.sent = None;
+            app.connect.queue_sent = None;
             if !handoff.picked {
                 app.toast(crate::tr!("connect-moved-here", device = name.as_str()));
             }
@@ -199,32 +257,87 @@ fn peer_name(app: &App, id: &str) -> String {
     app.connect.peers.iter().find(|p| p.id == id).map_or_else(|| "?".to_owned(), |p| p.name.clone())
 }
 
+/// The queue here, to say.
+fn play_queue(app: &App) -> Option<PlayQueue> {
+    let index = app.queue.index?;
+    let tracks: Vec<_> = app.queue.entries.iter().map(|e| e.track.clone()).collect();
+    let order = app.queue.order().map(<[String]>::to_vec);
+    (index < tracks.len()).then_some(PlayQueue { tracks, index, order })
+}
+
+/// What the queue here is: its songs, the one it's on, and whether it's shuffled.
+fn print(app: &App) -> u64 {
+    let mut h = DefaultHasher::new();
+    app.queue.entries.iter().for_each(|e| e.track.id.hash(&mut h));
+    app.queue.index.hash(&mut h);
+    app.queue.order().map(<[String]>::len).hash(&mut h);
+    h.finish()
+}
+
+/// What a remote changes of the queue: its songs and whether it's shuffled, not the
+/// song it's on (that's the playing device's to move).
+fn edit_print(app: &App) -> u64 {
+    let mut h = DefaultHasher::new();
+    app.queue.entries.iter().for_each(|e| e.track.id.hash(&mut h));
+    app.queue.shuffled().hash(&mut h);
+    h.finish()
+}
+
 /// Tells the other devices where this one is, when that changed (another song, play or
-/// pause, a seek) and now and then while it plays.
+/// pause, a seek, volume, shuffle or repeat) and now and then while it plays; and its
+/// queue, when that changed.
 fn share(app: &mut App) {
     if app.connect.peers.is_empty() {
         app.connect.sent = None;
+        app.connect.queue_sent = None;
         return;
     }
-    // A remote plays nothing itself: it says which device it's a remote for.
-    let on = app.connect.elsewhere.clone();
-    let (track, playing, pos) = if on.is_some() { (None, false, Duration::ZERO) } else { (app.current().cloned(), app.playing(), app.current_at()) };
-    let id = track.as_ref().map(|t| t.id.clone());
-    let now = Instant::now();
-    let due = match &app.connect.sent {
-        None => true,
-        Some((sid, sp, spos, at, son)) => {
-            let expected = if *sp { *spos + at.elapsed() } else { *spos };
-            *sid != id || *sp != playing || *son != on || pos.abs_diff(expected) > Duration::from_secs(2) || (playing && at.elapsed() > EVERY)
+    let state = if app.connect.elsewhere.is_some() {
+        // A remote plays nothing itself: it says which device it's a remote for.
+        State { on: app.connect.elsewhere.clone(), ..State::default() }
+    } else {
+        State {
+            track: app.current().cloned(),
+            playing: app.playing(),
+            pos: app.current_at().as_millis() as u64,
+            on: None,
+            volume: Some(app.audio.volume()),
+            repeat: to_loop(app.queue.repeat),
+            shuffle: app.queue.shuffled(),
         }
     };
-    if !due {
+    let due = match &app.connect.sent {
+        None => true,
+        Some((s, at)) => {
+            let expected = if s.playing { s.pos + at.elapsed().as_millis() as u64 } else { s.pos };
+            s.track.as_ref().map(|t| &t.id) != state.track.as_ref().map(|t| &t.id)
+                || s.playing != state.playing
+                || s.on != state.on
+                || s.repeat != state.repeat
+                || s.shuffle != state.shuffle
+                || s.volume.zip(state.volume).map_or(s.volume.is_some() != state.volume.is_some(), |(a, b)| (a - b).abs() > 0.005)
+                || state.pos.abs_diff(expected) > 2000
+                || (state.playing && at.elapsed() > EVERY)
+        }
+    };
+    if due {
+        if let Some(conn) = &app.connect.conn {
+            conn.send_state(None, &state);
+        }
+        app.connect.sent = Some((state, Instant::now()));
+    }
+    if app.connect.elsewhere.is_some() {
         return;
     }
-    if let Some(conn) = &app.connect.conn {
-        conn.send_state(None, &State { track, playing, pos: pos.as_millis() as u64, on: on.clone() });
+    let p = print(app);
+    if app.connect.queue_sent != Some(p)
+        && let Some(q) = play_queue(app)
+    {
+        if let Some(conn) = &app.connect.conn {
+            conn.send_queue(None, &q);
+        }
+        app.connect.queue_sent = Some(p);
     }
-    app.connect.sent = Some((id, playing, pos, now, on));
 }
 
 /// Where the device this one is a remote for is, now: what was asked of it until it
@@ -244,8 +357,69 @@ fn pos_now(s: &State, at: Instant) -> Duration {
     }
 }
 
-/// While this device is a remote, it shows what the other plays: its song (the queue
-/// here following it), whether it plays and where.
+/// Nothing played here for a while and another of your devices plays: this one becomes
+/// its remote, as all of a Spotify account's devices show the one playing.
+fn join_in(app: &mut App) {
+    if app.connect.elsewhere.is_some() {
+        return;
+    }
+    if app.playing() || app.buffering {
+        app.connect.played_here = Some(Instant::now());
+        return;
+    }
+    if app.jam.active() || app.connect.played_here.is_some_and(|t| t.elapsed() < IDLE) {
+        return;
+    }
+    let playing = app.connect.peers.iter().find(|p| p.state.as_ref().is_some_and(|(s, _)| s.playing && s.track.is_some() && s.on.is_none()));
+    let Some(id) = playing.map(|p| p.id.clone()) else { return };
+    log::info!("connect: showing what {} plays", peer_name(app, &id));
+    app.stop_here();
+    become_remote(app, id);
+}
+
+/// This device becomes the remote of `id`, its queue showing here once it's said.
+fn become_remote(app: &mut App, id: String) {
+    if app.connect.elsewhere.is_none() {
+        app.connect.own_volume = Some(app.audio.volume());
+    }
+    app.connect.asked = None;
+    app.connect.volume_seen = None;
+    app.connect.repeat_seen = None;
+    app.connect.changed_here = None;
+    app.connect.queue_seen = None;
+    let queue = app.connect.peers.iter().find(|p| p.id == id).and_then(|p| p.queue.clone());
+    app.connect.elsewhere = Some(id);
+    if let Some(q) = queue {
+        show_queue(app, &q);
+    }
+}
+
+/// The queue of the device this one is a remote for, shown here.
+fn show_queue(app: &mut App, q: &PlayQueue) {
+    let before = app.current_id().map(str::to_owned);
+    app.queue.adopt(q.tracks.clone(), q.index, q.order.clone());
+    if let Some(t) = app.current().cloned()
+        && before.as_deref() != Some(t.id.as_str())
+    {
+        app.follow_elsewhere(t);
+    }
+    app.connect.queue_seen = Some(edit_print(app));
+}
+
+/// A remote changed the queue here: it's taken, the song playing going on. When that
+/// song isn't the one it's on, it's someone's old picture of the queue, and dropped.
+fn edit_queue(app: &mut App, q: PlayQueue) {
+    if app.connect.elsewhere.is_some() || app.current_id() != q.tracks.get(q.index).map(|t| t.id.as_str()) {
+        return;
+    }
+    app.queue.adopt(q.tracks, q.index, q.order);
+    app.sync_staged();
+    app.prefetch_next();
+}
+
+/// While this device is a remote, it shows what the other plays (its song, the queue
+/// here following it, whether it plays and where, its volume and repeat), and what's
+/// changed here of the queue, volume and repeat goes there.
 fn follow(app: &mut App) {
     let Some(id) = app.connect.elsewhere.clone() else { return };
     let Some(peer) = app.connect.peers.iter().find(|p| p.id == id) else { return release(app) };
@@ -255,9 +429,7 @@ fn follow(app: &mut App) {
         && *on != id
         && app.connect.peers.iter().any(|p| p.id == *on)
     {
-        app.connect.elsewhere = Some(on.clone());
-        app.connect.asked = None;
-        return;
+        return become_remote(app, on.clone());
     }
     // What was asked shows until the device says it did it.
     if let Some((asked, at)) = &app.connect.asked {
@@ -273,19 +445,64 @@ fn follow(app: &mut App) {
         && app.current_id() != Some(t.id.as_str())
     {
         app.follow_elsewhere(t.clone());
+        app.connect.queue_seen = app.connect.queue_seen.map(|_| edit_print(app));
     }
     let length = s.track.as_ref().and_then(|t| t.duration).map(|d| Duration::from_secs(d as u64));
     app.audio.status.show_elsewhere(pos_now(&s, at), s.playing, length);
+    // The queue changed here (added to, reordered, songs taken out): it changes there.
+    let edited = edit_print(app);
+    if app.connect.queue_seen.is_some_and(|seen| seen != edited) {
+        if let (Some(conn), Some(q)) = (&app.connect.conn, play_queue(app)) {
+            conn.edit(&id, &q);
+        }
+        app.connect.queue_seen = Some(edited);
+    }
+    // Volume and repeat: changed here, they change there; else they show what's there.
+    let settled = app.connect.changed_here.is_none_or(|t| t.elapsed() > TRUST);
+    let told = told.map(|(s, _)| s);
+    let volume = app.audio.volume();
+    if app.connect.volume_seen.is_some_and(|v| (v - volume).abs() > 0.001) {
+        command(app, &id, Cmd::Volume { v: volume });
+        app.connect.volume_seen = Some(volume);
+        app.connect.changed_here = Some(Instant::now());
+    } else if settled && let Some(v) = told.as_ref().and_then(|s| s.volume) {
+        app.audio.status.show_volume(v);
+        app.connect.volume_seen = Some(v);
+    }
+    if app.connect.repeat_seen.is_some_and(|r| r != app.queue.repeat) {
+        command(app, &id, Cmd::Repeat { mode: to_loop(app.queue.repeat) });
+        app.connect.repeat_seen = Some(app.queue.repeat);
+        app.connect.changed_here = Some(Instant::now());
+    } else if settled && let Some(s) = &told {
+        app.queue.repeat = from_loop(s.repeat);
+        app.connect.repeat_seen = Some(app.queue.repeat);
+    }
 }
 
-/// No longer a remote: what the other device was at waits here, paused.
+/// No longer a remote: what the other device was at waits here, paused, and this
+/// device's own volume comes back.
 fn release(app: &mut App) {
-    if app.connect.elsewhere.take().is_none() {
+    if app.connect.elsewhere.is_none() {
         return;
     }
-    app.connect.asked = None;
+    release_quietly(app);
     let at = app.audio.status.position();
     app.back_from_elsewhere(at);
+}
+
+/// No longer a remote, playback coming here.
+fn release_quietly(app: &mut App) {
+    app.connect.elsewhere = None;
+    app.connect.asked = None;
+    app.connect.queue_seen = None;
+    app.connect.volume_seen = None;
+    app.connect.repeat_seen = None;
+    app.connect.changed_here = None;
+    // Nothing played here, but it's not to become a remote again at once.
+    app.connect.played_here = Some(Instant::now());
+    if let Some(v) = app.connect.own_volume.take() {
+        app.audio.set_volume(v);
+    }
 }
 
 /// What's done on this device while it's a remote for another: done there, and shown
@@ -309,7 +526,7 @@ pub(super) fn remote(app: &mut App, cmd: Cmd) {
                 s.pos = *pos;
                 true
             }
-            Cmd::Next | Cmd::Prev => false,
+            _ => false,
         };
         if shows {
             app.connect.asked = Some((s, Instant::now()));
@@ -322,21 +539,20 @@ pub(super) fn remote(app: &mut App, cmd: Cmd) {
 /// its current song at `at`.
 pub(super) fn play_queue_there(app: &mut App, at: Duration) {
     let Some(id) = app.connect.elsewhere.clone() else { return };
-    let Some(index) = app.queue.index else { return };
-    let queue: Vec<_> = app.queue.entries.iter().map(|e| e.track.clone()).collect();
-    let Some(track) = queue.get(index).cloned() else { return };
+    let Some(q) = play_queue(app) else { return };
+    let track = q.tracks[q.index].clone();
     let pos = at.as_millis() as u64;
     if let Some(conn) = &app.connect.conn {
-        conn.hand_off(&id, Handoff { queue, index, pos, playing: true, picked: true });
+        conn.hand_off(&id, Handoff { queue: q.tracks, index: q.index, pos, playing: true, picked: true });
     }
-    app.connect.asked = Some((State { track: Some(track), playing: true, pos, on: None }, Instant::now()));
+    app.connect.queue_seen = Some(edit_print(app));
+    app.connect.asked = Some((State { track: Some(track), playing: true, pos, ..State::default() }, Instant::now()));
 }
 
 /// What plays here, to move elsewhere.
 fn handoff(app: &App) -> Option<Handoff> {
-    let index = app.queue.index?;
-    let queue: Vec<_> = app.queue.entries.iter().map(|e| e.track.clone()).collect();
-    (index < queue.len()).then(|| Handoff { queue, index, pos: app.current_at().as_millis() as u64, playing: app.playing(), picked: false })
+    let q = play_queue(app)?;
+    Some(Handoff { queue: q.tracks, index: q.index, pos: app.current_at().as_millis() as u64, playing: app.playing(), picked: false })
 }
 
 /// Moves what plays here (or on the device this one is a remote for) to device `id`,
@@ -348,15 +564,17 @@ pub fn play_there(app: &mut App, id: &str) {
     }
     let Some(h) = handoff(app) else { return };
     let Some(conn) = &app.connect.conn else { return };
-    let shown = State { track: h.queue.get(h.index).cloned(), playing: h.playing, pos: h.pos, on: None };
+    let shown = State { track: h.queue.get(h.index).cloned(), playing: h.playing, pos: h.pos, ..State::default() };
     conn.hand_off(id, h);
     match before {
         // It stops on the device it played on.
         Some(old) => command(app, &old, Cmd::Pause),
         None => app.stop_here(),
     }
-    app.connect.elsewhere = Some(id.to_owned());
+    become_remote(app, id.to_owned());
     app.connect.asked = Some((shown, Instant::now()));
+    // The queue here is the one that went there.
+    app.connect.queue_seen = Some(edit_print(app));
     let name = peer_name(app, id);
     log::info!("connect: playback moved to {name}");
     app.toast(crate::tr!("connect-moved-there", device = name.as_str()));

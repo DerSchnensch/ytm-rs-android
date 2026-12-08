@@ -1261,6 +1261,9 @@ impl App {
 
     /// The Shuffle button: on, or off putting the queue back in order (see `Queue::toggle_shuffle`).
     pub(super) fn toggle_shuffle(&mut self) {
+        if self.connect.elsewhere() {
+            return super::connect::remote(self, Cmd::Shuffle);
+        }
         if self.jam.guest() {
             return self.toast(crate::tr!("jam-host-only-shuffle"));
         }

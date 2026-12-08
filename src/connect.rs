@@ -46,7 +46,37 @@ pub struct State {
     /// what plays there: a device that was its remote too follows it there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
+    /// Its volume, 0–1 (none from a remote).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f32>,
+    #[serde(default)]
+    pub repeat: Loop,
+    #[serde(default)]
+    pub shuffle: bool,
 }
+
+/// Repeat, as devices say it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Loop {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+/// A device's queue: its songs, the one it's on, and with shuffle on, the songs' order
+/// to go back to when it's off.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlayQueue {
+    pub tracks: Vec<Track>,
+    pub index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Vec<String>>,
+}
+
+/// The most songs a queue sent between devices keeps.
+const MAX_QUEUE: usize = 5000;
 
 /// Playback moving to another device: its queue, where in it, and how far into the song.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -67,6 +97,10 @@ pub enum Cmd {
     Toggle,
     /// Stop playing here: playback moved on to another device.
     Pause,
+    Volume { v: f32 },
+    /// Shuffle on or off.
+    Shuffle,
+    Repeat { mode: Loop },
     Next,
     Prev,
     Seek { pos: u64 },
@@ -93,6 +127,10 @@ pub enum Event {
     Take { id: String },
     /// Playback moved here from it.
     Handoff { id: String, handoff: Handoff },
+    /// Its queue, as it changed.
+    Queue { id: String, queue: Box<PlayQueue> },
+    /// A remote changed the queue here: it's to be this, the song playing going on.
+    Edit { id: String, queue: Box<PlayQueue> },
     /// Connect can't run: signed out, or the network refused it. A reason for the log.
     Off(String),
 }
@@ -107,6 +145,8 @@ enum Msg {
     Cmd { cmd: Cmd },
     Take,
     Handoff(Handoff),
+    Queue(Box<PlayQueue>),
+    Edit(Box<PlayQueue>),
 }
 
 enum Out {
@@ -169,6 +209,16 @@ impl Connect {
     /// Move what plays here to `to`.
     pub fn hand_off(&self, to: &str, handoff: Handoff) {
         self.send(Some(to), &Msg::Handoff(handoff));
+    }
+
+    /// Tell every device (`to`: only that one) the queue here.
+    pub fn send_queue(&self, to: Option<&str>, queue: &PlayQueue) {
+        self.send(to, &Msg::Queue(Box::new(queue.clone())));
+    }
+
+    /// As a remote: change the queue on `to`, which plays.
+    pub fn edit(&self, to: &str, queue: &PlayQueue) {
+        self.send(Some(to), &Msg::Edit(Box::new(queue.clone())));
     }
 }
 
@@ -318,6 +368,16 @@ async fn serve(account: Account, me: Me, mut out: mpsc::UnboundedReceiver<Out>, 
                             events.send(Event::Handoff { id, handoff });
                         }
                     }
+                    Msg::Queue(q) => {
+                        if let Some(queue) = checked_queue(*q) {
+                            events.send(Event::Queue { id, queue: Box::new(queue) });
+                        }
+                    }
+                    Msg::Edit(q) => {
+                        if let Some(queue) = checked_queue(*q) {
+                            events.send(Event::Edit { id, queue: Box::new(queue) });
+                        }
+                    }
                     Msg::Hello { .. } | Msg::Proof { .. } => {}
                 },
             },
@@ -452,7 +512,18 @@ fn clean_name(name: &str) -> String {
 fn checked_state(mut s: State) -> State {
     s.track = s.track.and_then(crate::jam::peer_track);
     s.on = s.on.filter(|id| id.len() <= 64);
+    s.volume = s.volume.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
     s
+}
+
+fn checked_queue(mut q: PlayQueue) -> Option<PlayQueue> {
+    q.tracks.truncate(MAX_QUEUE);
+    q.tracks = q.tracks.into_iter().map(crate::jam::peer_track).collect::<Option<_>>()?;
+    if let Some(order) = &mut q.order {
+        order.truncate(MAX_QUEUE);
+        order.retain(|id| id.len() <= 64);
+    }
+    (q.index < q.tracks.len()).then_some(q)
 }
 
 fn checked_handoff(mut h: Handoff) -> Option<Handoff> {
@@ -485,13 +556,21 @@ mod tests {
         let m = serde_json::to_string(&Msg::Cmd { cmd: Cmd::Seek { pos: 1500 } }).unwrap();
         assert_eq!(m, r#"{"t":"cmd","cmd":{"k":"seek","pos":1500}}"#);
         assert!(matches!(serde_json::from_str::<Msg>(r#"{"t":"take"}"#).unwrap(), Msg::Take));
-        let s = serde_json::to_string(&Msg::State(Box::new(State { track: None, playing: true, pos: 42, on: None }))).unwrap();
+        let s = serde_json::to_string(&Msg::State(Box::new(State { track: None, playing: true, pos: 42, ..State::default() }))).unwrap();
         assert!(matches!(serde_json::from_str::<Msg>(&s).unwrap(), Msg::State(s) if s.playing && s.pos == 42));
         // A remote says which device it's one for; a device playing says nothing of it.
         assert!(!s.contains("\"on\""));
         let s = serde_json::to_string(&Msg::State(Box::new(State { on: Some("b".into()), ..State::default() }))).unwrap();
         assert!(matches!(serde_json::from_str::<Msg>(&s).unwrap(), Msg::State(s) if s.on.as_deref() == Some("b")));
         assert_eq!(serde_json::to_string(&Cmd::Pause).unwrap(), r#"{"k":"pause"}"#);
+        assert_eq!(serde_json::to_string(&Cmd::Repeat { mode: Loop::One }).unwrap(), r#"{"k":"repeat","mode":"one"}"#);
+        // A queue with a song that isn't a YouTube video in it isn't taken.
+        let bad = PlayQueue { tracks: vec![Track { id: "x".into(), ..Default::default() }], index: 0, order: None };
+        assert!(checked_queue(bad).is_none());
+        // Nor an index past its songs, nor a volume that's no number.
+        let ok = Track { id: "aaaaaaaaaaa".into(), ..Default::default() };
+        assert!(checked_queue(PlayQueue { tracks: vec![ok], index: 1, order: None }).is_none());
+        assert_eq!(checked_state(State { volume: Some(f32::NAN), ..State::default() }).volume, None);
         // Playback moved (not a song picked on a remote) when it doesn't say.
         let h: Handoff = serde_json::from_str(r#"{"queue":[],"index":0,"pos":5,"playing":true}"#).unwrap();
         assert!(!h.picked);
@@ -538,12 +617,23 @@ mod tests {
         let Event::Joined { id: b_id, name, .. } = wait(&a, "A", &|e| matches!(e, Event::Joined { .. })).await else { unreachable!() };
         assert_eq!(name, "B");
         let Event::Joined { id: a_id, .. } = wait(&b, "B", &|e| matches!(e, Event::Joined { .. })).await else { unreachable!() };
-        a.send_state(None, &State { track: None, playing: true, pos: 1234, on: None });
+        a.send_state(None, &State { track: None, playing: true, pos: 1234, ..State::default() });
         b.command(&a_id, Cmd::Next);
         let Event::State { state, .. } = wait(&b, "B", &|e| matches!(e, Event::State { .. })).await else { unreachable!() };
         assert_eq!((state.playing, state.pos), (true, 1234));
         let Event::Cmd { cmd, .. } = wait(&a, "A", &|e| matches!(e, Event::Cmd { .. })).await else { unreachable!() };
         assert_eq!(cmd, Cmd::Next);
+        // A's queue reaches B; B, its remote, changes it and A's volume.
+        let song = |id: &str| Track { id: id.into(), ..Default::default() };
+        a.send_queue(None, &PlayQueue { tracks: vec![song("aaaaaaaaaaa"), song("bbbbbbbbbbb")], index: 1, order: None });
+        let Event::Queue { queue, .. } = wait(&b, "B", &|e| matches!(e, Event::Queue { .. })).await else { unreachable!() };
+        assert_eq!((queue.tracks.len(), queue.index), (2, 1));
+        b.edit(&a_id, &PlayQueue { tracks: vec![song("bbbbbbbbbbb"), song("ccccccccccc")], index: 0, order: None });
+        let Event::Edit { queue, .. } = wait(&a, "A", &|e| matches!(e, Event::Edit { .. })).await else { unreachable!() };
+        assert_eq!(queue.tracks[1].id, "ccccccccccc");
+        b.command(&a_id, Cmd::Volume { v: 0.25 });
+        let Event::Cmd { cmd, .. } = wait(&a, "A", &|e| matches!(e, Event::Cmd { .. })).await else { unreachable!() };
+        assert_eq!(cmd, Cmd::Volume { v: 0.25 });
         // C saw them all along, but none of them is its account's.
         assert!(std::iter::from_fn(|| c.try_recv()).all(|e| !matches!(e, Event::Joined { .. })));
         drop(b);

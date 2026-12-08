@@ -275,6 +275,12 @@ impl AudioStatus {
         self.sampled_at.store(now_ms(), Ordering::Relaxed);
     }
 
+    /// The volume of the device this one is a remote for, on this one's slider: only
+    /// shown, this device's own sound not touched.
+    pub fn show_volume(&self, v: f32) {
+        self.volume.store(v.to_bits(), Ordering::Relaxed);
+    }
+
     /// Shows what another device plays, while this one is its remote and plays nothing
     /// itself (the engine stopped): the player bar, now playing and the system's media
     /// controls read it as they read a song playing here.

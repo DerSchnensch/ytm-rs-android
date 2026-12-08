@@ -674,6 +674,10 @@ impl Queue {
     }
 
     /// Shuffled, the order to go back to of the songs a saved session keeps (`saved`).
+    pub fn order(&self) -> Option<&[String]> {
+        self.unshuffled.as_deref()
+    }
+
     pub fn saved_order(&self) -> Option<Vec<String>> {
         let (kept, _) = self.saved_entries()?;
         let ids: std::collections::HashSet<&str> = kept.iter().map(|e| e.track.id.as_str()).collect();
