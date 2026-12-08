@@ -2,6 +2,14 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.6] - 2026-12-08
+
+### Updates from this app's own releases
+- Settings › Updates now checks the releases of ytm-rs for Android, not those of the desktop app. When a new version is out, Download gets its APK, and the release notes link opens this app's releases.
+- Settings › About and Updates show this app's version (1.1.6), not the desktop app's (0.4.1).
+- The Stable/Nightly choice is gone: there are no nightly Android builds.
+- 1.1.5 and earlier still look at the desktop app's releases, so install this version by hand. From here on, the app tells you about new versions itself.
+
 ## [1.1.5] - 2026-12-08
 
 ### Import playlists from other services
