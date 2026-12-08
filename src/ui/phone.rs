@@ -236,7 +236,10 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     let queue_c = pos2(out_c.x - 38.0, top_cy);
     let mini_c = pos2(queue_c.x - 38.0, top_cy);
     let kind = app.destination.kind();
-    let out = small(ui, out_c, "output", kind.map_or(icon::MONITOR_SPEAKER, crate::destination::Kind::icon), crate::tr!("settings-output-device"), kind.is_some());
+    // Lit with another device's icon while that one plays, this one its remote.
+    let away = app.connect.elsewhere();
+    let glyph = if away { icon::CAST } else { kind.map_or(icon::MONITOR_SPEAKER, crate::destination::Kind::icon) };
+    let out = small(ui, out_c, "output", glyph, crate::tr!("settings-output-device"), away || kind.is_some());
     let opened = out.clicked();
     let popup = widgets::menu_popup(&out).align(egui::RectAlign::TOP_END).align_alternatives(&[egui::RectAlign::BOTTOM_END]);
     super::pages::play_on_menu(app, opened, popup, 300.0);

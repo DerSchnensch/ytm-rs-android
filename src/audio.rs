@@ -275,6 +275,15 @@ impl AudioStatus {
         self.sampled_at.store(now_ms(), Ordering::Relaxed);
     }
 
+    /// Shows what another device plays, while this one is its remote and plays nothing
+    /// itself (the engine stopped): the player bar, now playing and the system's media
+    /// controls read it as they read a song playing here.
+    pub fn show_elsewhere(&self, pos: Duration, playing: bool, duration: Option<Duration>) {
+        self.set_position(pos.as_millis() as u64);
+        self.playing.store(playing, Ordering::Relaxed);
+        self.duration_ms.store(duration.map_or(0, |d| d.as_millis() as u64), Ordering::Relaxed);
+    }
+
     /// The position back to what the device has played of `pos` (its buffer not yet heard).
     fn set_heard(&self, pos: Duration, from: Duration) -> Duration {
         let heard = self.heard_position(pos, from);

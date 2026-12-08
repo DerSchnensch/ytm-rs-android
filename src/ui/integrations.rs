@@ -239,7 +239,8 @@ impl App {
             return;
         }
         // A song's music video picked on its switch is still that song.
-        let Some(t) = self.heard_song().filter(|_| self.playing() && !self.buffering) else { return };
+        // Not what another device plays, shown here while this one is its remote: it's heard there.
+        let Some(t) = self.heard_song().filter(|_| self.playing() && !self.buffering && !self.connect.elsewhere()) else { return };
         let pos = self.audio.status.position();
         let dur = Duration::from_millis(self.audio.status.duration_ms.load(Ordering::Relaxed));
         let now = crate::unix_secs() as i64;

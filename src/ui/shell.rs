@@ -2609,7 +2609,13 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     // plays, they're only what's picked.
     let kind = app.destination.kind();
     let mut lit = false;
+    let away = app.connect.elsewhere_name().map(str::to_owned);
     let name = match kind {
+        // Another of your devices plays, this one its remote.
+        _ if let Some(device) = &away => {
+            lit = true;
+            crate::tr!("settings-playing-on", name = device.as_str()).to_owned()
+        }
         None => crate::tr!("settings-output-device").to_owned(),
         Some(_) => {
             use crate::audio::RemoteState;
@@ -2629,7 +2635,8 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
             }
         }
     };
-    let out = right_btn(ui, kind.map_or(icon::MONITOR_SPEAKER, crate::destination::Kind::icon), &name, lit);
+    let glyph = if away.is_some() { icon::CAST } else { kind.map_or(icon::MONITOR_SPEAKER, crate::destination::Kind::icon) };
+    let out = right_btn(ui, glyph, &name, lit);
     let opened = out.clicked();
     let popup = widgets::menu_popup(&out).align(egui::RectAlign::TOP_END).align_alternatives(&[egui::RectAlign::BOTTOM_END]);
     super::pages::play_on_menu(app, opened, popup, 320.0);

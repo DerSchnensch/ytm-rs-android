@@ -42,6 +42,10 @@ pub struct State {
     pub playing: bool,
     /// Milliseconds into the song when this was sent.
     pub pos: u64,
+    /// The device this one is a remote for, when it plays nothing itself but controls
+    /// what plays there: a device that was its remote too follows it there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
 }
 
 /// Playback moving to another device: its queue, where in it, and how far into the song.
@@ -51,6 +55,9 @@ pub struct Handoff {
     pub index: usize,
     pub pos: u64,
     pub playing: bool,
+    /// A song picked on a remote for the device, rather than playback moving there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picked: bool,
 }
 
 /// What a remote asks the device playing to do.
@@ -58,6 +65,8 @@ pub struct Handoff {
 #[serde(tag = "k", rename_all = "lowercase")]
 pub enum Cmd {
     Toggle,
+    /// Stop playing here: playback moved on to another device.
+    Pause,
     Next,
     Prev,
     Seek { pos: u64 },
@@ -78,7 +87,7 @@ pub enum Event {
     Joined { id: String, name: String, kind: Kind },
     Left { id: String },
     /// Where it is; `Instant` is when (here) it was at `state.pos`.
-    State { id: String, state: State, at: Instant },
+    State { id: String, state: Box<State>, at: Instant },
     Cmd { id: String, cmd: Cmd },
     /// It wants what plays here to move to it.
     Take { id: String },
@@ -94,7 +103,7 @@ pub enum Event {
 enum Msg {
     Hello { id: String, name: String, kind: Kind, nonce: String },
     Proof { proof: String },
-    State(State),
+    State(Box<State>),
     Cmd { cmd: Cmd },
     Take,
     Handoff(Handoff),
@@ -145,7 +154,7 @@ impl Connect {
 
     /// Tell every device where this one is; `to` only that one.
     pub fn send_state(&self, to: Option<&str>, state: &State) {
-        self.send(to, &Msg::State(state.clone()));
+        self.send(to, &Msg::State(Box::new(state.clone())));
     }
 
     pub fn command(&self, to: &str, cmd: Cmd) {
@@ -301,7 +310,7 @@ async fn serve(account: Account, me: Me, mut out: mpsc::UnboundedReceiver<Out>, 
                     }
                 }
                 Conn::Msg { id, msg, at } => match msg {
-                    Msg::State(state) => events.send(Event::State { id, state: checked_state(state), at }),
+                    Msg::State(state) => events.send(Event::State { id, state: Box::new(checked_state(*state)), at }),
                     Msg::Cmd { cmd } => events.send(Event::Cmd { id, cmd }),
                     Msg::Take => events.send(Event::Take { id }),
                     Msg::Handoff(h) => {
@@ -442,6 +451,7 @@ fn clean_name(name: &str) -> String {
 /// pictures, though only your own devices get this far.
 fn checked_state(mut s: State) -> State {
     s.track = s.track.and_then(crate::jam::peer_track);
+    s.on = s.on.filter(|id| id.len() <= 64);
     s
 }
 
@@ -475,8 +485,16 @@ mod tests {
         let m = serde_json::to_string(&Msg::Cmd { cmd: Cmd::Seek { pos: 1500 } }).unwrap();
         assert_eq!(m, r#"{"t":"cmd","cmd":{"k":"seek","pos":1500}}"#);
         assert!(matches!(serde_json::from_str::<Msg>(r#"{"t":"take"}"#).unwrap(), Msg::Take));
-        let s = serde_json::to_string(&Msg::State(State { track: None, playing: true, pos: 42 })).unwrap();
-        assert!(matches!(serde_json::from_str::<Msg>(&s).unwrap(), Msg::State(State { playing: true, pos: 42, .. })));
+        let s = serde_json::to_string(&Msg::State(Box::new(State { track: None, playing: true, pos: 42, on: None }))).unwrap();
+        assert!(matches!(serde_json::from_str::<Msg>(&s).unwrap(), Msg::State(s) if s.playing && s.pos == 42));
+        // A remote says which device it's one for; a device playing says nothing of it.
+        assert!(!s.contains("\"on\""));
+        let s = serde_json::to_string(&Msg::State(Box::new(State { on: Some("b".into()), ..State::default() }))).unwrap();
+        assert!(matches!(serde_json::from_str::<Msg>(&s).unwrap(), Msg::State(s) if s.on.as_deref() == Some("b")));
+        assert_eq!(serde_json::to_string(&Cmd::Pause).unwrap(), r#"{"k":"pause"}"#);
+        // Playback moved (not a song picked on a remote) when it doesn't say.
+        let h: Handoff = serde_json::from_str(r#"{"queue":[],"index":0,"pos":5,"playing":true}"#).unwrap();
+        assert!(!h.picked);
         assert_eq!(clean_name("  Jason's\u{7} S23  "), "Jason's S23");
         assert_eq!(clean_name("\n"), "Device");
     }
@@ -520,7 +538,7 @@ mod tests {
         let Event::Joined { id: b_id, name, .. } = wait(&a, "A", &|e| matches!(e, Event::Joined { .. })).await else { unreachable!() };
         assert_eq!(name, "B");
         let Event::Joined { id: a_id, .. } = wait(&b, "B", &|e| matches!(e, Event::Joined { .. })).await else { unreachable!() };
-        a.send_state(None, &State { track: None, playing: true, pos: 1234 });
+        a.send_state(None, &State { track: None, playing: true, pos: 1234, on: None });
         b.command(&a_id, Cmd::Next);
         let Event::State { state, .. } = wait(&b, "B", &|e| matches!(e, Event::State { .. })).await else { unreachable!() };
         assert_eq!((state.playing, state.pos), (true, 1234));
@@ -535,7 +553,7 @@ mod tests {
 
     #[test]
     fn a_handoff_lands_in_its_queue() {
-        let h = |index| Handoff { queue: Vec::new(), index, pos: 0, playing: true };
+        let h = |index| Handoff { queue: Vec::new(), index, pos: 0, playing: true, picked: false };
         assert!(checked_handoff(h(0)).is_none());
     }
 }

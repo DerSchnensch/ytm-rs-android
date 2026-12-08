@@ -2117,6 +2117,11 @@ impl eframe::App for App {
         }
         jam::tick(self);
         connect::tick(self);
+        // A remote shows what plays on another device: it's looked at again now and then,
+        // its time moving on and anything said from there showing.
+        if self.connect.elsewhere() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
         self.poll_offline_play();
         self.seek_wheel_rest(ctx, now);
         jam::dev_script(self, ctx, now);

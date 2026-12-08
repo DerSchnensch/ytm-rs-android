@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::audio::AudioCmd;
 use crate::backend::{self, Req};
+use crate::connect::Cmd;
 use crate::link::Link;
 use crate::lyrics::Lyrics;
 use crate::model::Track;
@@ -375,7 +376,7 @@ impl App {
         if self.playing() {
             self.listened_at = crate::unix_secs();
         }
-        let idle = !self.playing() && !self.buffering && !self.jam.active() && self.smoke.is_none();
+        let idle = !self.playing() && !self.buffering && !self.jam.active() && !self.connect.elsewhere() && self.smoke.is_none();
         let due = self.queue_checked.is_none_or(|t| refocused && now - t > 60.0);
         if self.pick_up_queue && self.logged_in && idle && due && std::env::var_os("YTM_SMOKE").is_none() {
             self.queue_checked = Some(now);
@@ -387,7 +388,7 @@ impl App {
     /// session, when it played there after anything played here.
     pub(super) fn adopt_server_queue(&mut self, q: crate::ytm::ServerQueue) {
         let Some(track) = q.tracks.get(q.index).cloned() else { return };
-        let idle = !self.playing() && !self.buffering && !self.jam.active();
+        let idle = !self.playing() && !self.buffering && !self.jam.active() && !self.connect.elsewhere();
         // A minute's slack: this app's own plays reach that queue too.
         let hidden = self.hide_explicit && track.explicit;
         if !self.pick_up_queue || !idle || hidden ||q.watched_at <= self.listened_at + 60 || self.current_id() == Some(track.id.as_str()) {
@@ -431,6 +432,68 @@ impl App {
         self.hold_at_start(&track);
         self.resume_at = Some(at);
         self.audio.status.position_ms.store(at.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// A song started while this device is a remote for another (see `super::connect`):
+    /// this queue goes there to play from it, and the song shows here.
+    fn start_elsewhere(&mut self, track: Track, at: Duration) {
+        self.queue.started();
+        self.clear_staged();
+        self.resume_at = None;
+        self.ended = false;
+        self.buffering = false;
+        self.seek_drag = None;
+        self.playing_as = None;
+        super::connect::play_queue_there(self, at);
+        self.show_elsewhere(&track);
+    }
+
+    /// The song the device this one is a remote for plays, shown here: art, lyrics and
+    /// the system's media controls follow it.
+    fn show_elsewhere(&mut self, track: &Track) {
+        self.show_in_media(track);
+        self.request_art();
+        self.refresh_lyrics(track.clone());
+    }
+
+    /// The device this one is a remote for went on to `track` (its song ended, or it was
+    /// skipped there): the queue here moves to it, adding it when it isn't in it.
+    pub(super) fn follow_elsewhere(&mut self, track: Track) {
+        match self.queue.entries.iter().position(|e| e.track.id == track.id) {
+            Some(i) => self.queue.index = Some(i),
+            None => self.queue.play_now(track.clone()),
+        }
+        self.playing_as = None;
+        self.video_choice = None;
+        self.ended = false;
+        self.show_elsewhere(&track);
+    }
+
+    /// Nothing plays here any more: what played moved to another device.
+    pub(super) fn stop_here(&mut self) {
+        self.note_where_left();
+        self.left_from = None;
+        self.drop_pending_play();
+        self.clear_staged();
+        self.generation = self.alloc_generation();
+        self.audio.status.wanted_gen.store(self.generation, Ordering::Relaxed);
+        self.audio.send(AudioCmd::Stop);
+        self.buffering = false;
+        self.seek_drag = None;
+        self.resume_at = None;
+        self.ended = false;
+        self.playing_as = None;
+    }
+
+    /// No longer a remote (the other device left, say): its song waits here, paused at
+    /// where it was, to play here.
+    pub(super) fn back_from_elsewhere(&mut self, at: Duration) {
+        let length = self.current().and_then(|t| t.duration).map(|d| Duration::from_secs(d as u64));
+        self.audio.status.show_elsewhere(at, false, length);
+        if self.current().is_some() {
+            self.resume_at = Some(at);
+            self.resume_counts = true;
+        }
     }
 
     /// `track` (the current one) waits at its start, paused, without loading audio: Play
@@ -672,6 +735,9 @@ impl App {
         // Noted again once it's playing: one that fails to start has got nowhere.
         self.left_from = None;
         let Some(track) = self.current().cloned() else { return };
+        if self.connect.elsewhere() {
+            return self.start_elsewhere(track, at);
+        }
         self.note_list_place(&track.id);
         // A link's time goes before where it was left (#597).
         let linked = if at.is_zero() && !swap && !kept { self.link_start(&track.id, track.duration) } else { None };
@@ -1049,7 +1115,7 @@ impl App {
     /// Jump over a SponsorBlock segment once playback is inside it; one that runs to the
     /// end finishes the song. A guest in a jam follows the host, who does the skipping.
     pub(super) fn skip_segments(&mut self, ctx: &egui::Context, now: f64) {
-        if !self.sponsorblock || self.jam.guest() || self.resume_at.is_some() || self.buffering || !self.playing() {
+        if !self.sponsorblock || self.jam.guest() || self.connect.elsewhere() || self.resume_at.is_some() || self.buffering || !self.playing() {
             return;
         }
         let Some((id, segs)) = &self.segments else { return };
@@ -1098,6 +1164,9 @@ impl App {
     }
 
     pub(super) fn next(&mut self) {
+        if self.connect.elsewhere() {
+            return super::connect::remote(self, Cmd::Next);
+        }
         if self.jam.guest() {
             return jam::request(self, crate::jam::Cmd::Skip);
         }
@@ -1138,6 +1207,9 @@ impl App {
     }
 
     pub(super) fn prev(&mut self) {
+        if self.connect.elsewhere() {
+            return super::connect::remote(self, Cmd::Prev);
+        }
         if self.jam.guest() {
             return jam::request(self, crate::jam::Cmd::Prev);
         }
@@ -1152,6 +1224,9 @@ impl App {
 
     pub(super) fn seek_to(&mut self, at: Duration) {
         self.seek_wheel_seeked(at.as_secs_f32());
+        if self.connect.elsewhere() {
+            return super::connect::remote(self, Cmd::Seek { pos: at.as_millis() as u64 });
+        }
         if self.resume_at.is_some() {
             // Restored but not loaded yet (nothing for the player to seek): move the start point instead.
             self.resume_at = Some(at);
@@ -1165,6 +1240,9 @@ impl App {
         self.offline_play_pending = None;
         if self.queue.index.is_none() {
             return;
+        }
+        if self.connect.elsewhere() {
+            return super::connect::remote(self, Cmd::Toggle);
         }
         if self.jam.guest() {
             return jam::request(self, crate::jam::Cmd::Toggle);
