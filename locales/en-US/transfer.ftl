@@ -4,7 +4,7 @@ transfer-current-pick = Current pick
 
 transfer-import-title = Import playlists
 transfer-back-settings = Back to Settings
-transfer-import-intro = Copy a playlist from Spotify or Deezer, or any list of songs, into YouTube Music. It runs in the background, so you can keep listening.
+transfer-import-intro = Copy a playlist from Spotify, Deezer or Apple Music, or any list of songs, into YouTube Music. It runs in the background, so you can keep listening.
 transfer-youtube-sign-in = Sign in to YouTube Music first
 transfer-youtube-account = The songs go into your YouTube Music account.
 transfer-go-settings = Go to Settings
@@ -14,7 +14,7 @@ transfer-resume = Resume
 transfer-empty-library = Your Spotify library has no playlists.
 transfer-loading-library = Reading your Spotify library…
 transfer-spotify-sign-in-desc = Sign in to Spotify to pick from your playlists and Liked Songs. Public playlists work without signing in: paste a link below.
-transfer-paste-any-link = Or paste a Spotify or Deezer playlist link
+transfer-paste-any-link = Or paste a Spotify, Deezer or Apple Music playlist link
 transfer-looking-up = Looking it up…
 transfer-start = Start transfer
 transfer-sign-in-liked = Sign in to Spotify to copy your Liked Songs.
@@ -41,7 +41,7 @@ transfer-dest-liked-order = Likes each song on YouTube Music, in the playlist's 
 transfer-dest-new = Make a new playlist
 transfer-private-playlist = A private playlist with these songs.
 transfer-name-same = Same as the original
-# { $service } is where the songs come from: Spotify, Deezer, or "your list" (transfer-your-list).
+# { $service } is where the songs come from: Spotify, Deezer, Apple Music, or "your list" (transfer-your-list).
 transfer-reading-from = Reading from { $service }
 transfer-reading-name = Reading { $name }
 transfer-adding-liked = Adding to your Liked Music
@@ -154,7 +154,7 @@ transfer-error-add = Adding songs to the playlist failed
 transfer-error-read-liked = Reading your Liked Music failed
 transfer-error-not-answering = Liking songs failed: YouTube Music stopped answering
 transfer-error-like = Liking songs failed
-transfer-error-unknown-link = That isn't a Spotify or Deezer playlist link
+transfer-error-unknown-link = That isn't a Spotify, Deezer or Apple Music playlist link
 transfer-error-not-playlist-link = That isn't a playlist link
 transfer-error-not-spotify-playlist = That isn't a Spotify playlist link
 transfer-error-playlist-not-found = Spotify couldn't find that playlist. If it's private, sign in to Spotify first
@@ -180,3 +180,7 @@ transfer-error-list-again = Paste the list or open the file again to start
 transfer-error-file = Couldn't read that file: { $error }
 transfer-error-deezer-not-found = Deezer couldn't find that playlist. Check that it's public.
 transfer-error-empty = That playlist has no songs
+transfer-error-apple-not-found = Apple Music couldn't find that playlist. Check that it's shared publicly.
+transfer-error-apple-share = That playlist is only in your library. In Apple Music, share it (Share Playlist › Copy Link) and paste that link.
+# Apple Music's page for a very long playlist holds only its first part.
+transfer-apple-partial = the page shows { $shown } of { $total } songs
