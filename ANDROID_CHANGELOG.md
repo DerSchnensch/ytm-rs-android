@@ -2,6 +2,23 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.5] - 2026-12-08
+
+### Import playlists from other services
+- The import page now takes playlist links from Deezer, Apple Music and Tidal, not only Spotify. Paste a share link and the songs are matched on YouTube Music, as before.
+- Apple Music: playlists shared by link. A playlist that's only in your library needs Share Playlist › Copy Link first. Very long playlists show only their first part on the share page, and the import page says how many of how many it can copy.
+- Tidal: the first 50 songs of a public playlist. For a longer one, the import page says how many of how many it can copy.
+- Any other service (Amazon Music and others): paste a list of songs, one "Artist - Title" a line, or open a CSV or text file exported from TuneMyMusic, Soundiiz, Exportify or iTunes.
+
+### Opening files
+- Android gets a file picker. It opens the song list to import, and also files to upload and pictures for your playlists, which did nothing on Android before.
+
+### Made for touch
+- Now playing's cover has no buttons over it anymore. Tap it to play or pause, swipe left for the next song and right for the previous one.
+- The visualizer runs at your screen's full refresh rate, its bars gliding smoothly between measurements.
+- Every song row shows its heart, empty until you like the song, instead of only under a mouse pointer.
+- Tapping the video in Now playing brings up the same controls as full screen along its bottom: play, the timeline, volume (when there's room), quality, mini player and full screen.
+
 ## [1.1.4] - 2026-12-08
 
 ### Scrolling, finally smooth
