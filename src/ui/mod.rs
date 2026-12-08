@@ -2191,7 +2191,7 @@ impl eframe::App for App {
         self.sync_song_notification(ctx);
         self.sync_scrobbles();
         self.sync_server_queue(refocused, now);
-        settings_sync::tick(self, refocused);
+        settings_sync::tick(self);
         self.tick_updates(ctx, now);
         let np = widgets::NowPlaying {
             song: self.playing_song(),
@@ -2685,6 +2685,7 @@ impl eframe::App for App {
         storage.set_string("repeat", repeat.into());
         // The settings kept in step across your devices (see `settings_sync`).
         self.save_synced(storage);
+        settings_sync::saved(self);
         self.settings_sync.save(storage);
         let b = |v: bool| if v { "1" } else { "0" }.to_owned();
         storage.set_string("jam_name", self.jam.name.clone());

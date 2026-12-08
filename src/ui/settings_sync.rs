@@ -11,15 +11,7 @@ use super::{AccentSource, App, CROSSFADE_MAX, START_PAGES, VIDEO_QUALITIES, dev_
 use crate::settings_sync::{self, Stamped};
 use crate::theme;
 
-/// How often the settings here are looked at for changes.
-const LOOK: Duration = Duration::from_secs(2);
-/// A change here goes up once nothing else changed for this long (a slider dragged).
-const SETTLE: Duration = Duration::from_secs(3);
-/// How often the account's are looked at while the app runs.
-const EVERY: Duration = Duration::from_secs(300);
-/// Coming back to the app looks again, if it's been this long.
-const BACK: Duration = Duration::from_secs(30);
-/// After a round that failed (offline, say).
+/// After a round that failed (offline, say), it's tried once more this much later.
 const RETRY: Duration = Duration::from_secs(60);
 
 type Round = anyhow::Result<(String, Stamped)>;
@@ -29,10 +21,10 @@ pub struct Session {
     state: Stamped,
     /// The settings playlist, once found.
     playlist: Option<String>,
-    looked: Option<Instant>,
-    fetched: Option<Instant>,
-    /// A change here not sent yet: when it was made.
-    changed: Option<Instant>,
+    /// The account's settings were asked for since the app opened.
+    opened: bool,
+    /// A change here waits to go up, after the round under way.
+    pending: bool,
     busy: bool,
     retry_at: Option<Instant>,
     tx: Sender<Round>,
@@ -45,9 +37,8 @@ impl Session {
         Self {
             state: get("settings_sync").and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
             playlist: get("settings_sync_id").filter(|id| !id.is_empty()),
-            looked: None,
-            fetched: None,
-            changed: None,
+            opened: false,
+            pending: false,
             busy: false,
             retry_at: None,
             tx,
@@ -82,57 +73,77 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Every frame while signed in: notes what changed here, and now and then (or soon
-/// after a change) goes over the settings with the account.
-pub fn tick(app: &mut App, refocused: bool) {
+/// Every frame while signed in, and nothing more than a look at a channel most of the
+/// time: the account's settings are asked for once, as the app opens (again a minute
+/// later if that failed), and changes made here go up as the app saves its settings.
+pub fn tick(app: &mut App) {
     if !app.logged_in || std::env::var_os("YTM_SMOKE").is_some() {
         return;
     }
-    let now = Instant::now();
     while let Ok(r) = app.settings_sync.rx.try_recv() {
         app.settings_sync.busy = false;
         match r {
             Ok((id, account)) => take(app, id, account),
             Err(e) => {
                 log::info!("settings sync: {e:#}");
-                app.settings_sync.retry_at = Some(now + RETRY);
+                app.settings_sync.retry_at = Some(Instant::now() + RETRY);
             }
         }
     }
+    let s = &app.settings_sync;
+    if s.busy {
+        return;
+    }
+    let retry = s.retry_at.is_some_and(|t| Instant::now() >= t);
+    if !s.opened || retry || s.pending {
+        note(app);
+        start(app);
+    }
+}
+
+/// The app saves its settings (every 30 s while open, and as it goes to the background
+/// or closes): what changed here since goes up.
+pub fn saved(app: &mut App) {
+    if !app.logged_in || !app.settings_sync.opened || std::env::var_os("YTM_SMOKE").is_some() {
+        return;
+    }
+    if note(app) {
+        if app.settings_sync.busy {
+            app.settings_sync.pending = true;
+        } else {
+            start(app);
+        }
+    }
+}
+
+/// Notes what changed here since last looked: true when something did.
+fn note(app: &mut App) -> bool {
+    let here = app.synced_settings();
     let s = &mut app.settings_sync;
-    if s.looked.is_none_or(|t| t.elapsed() >= LOOK) {
-        s.looked = Some(now);
-        let here = app.synced_settings();
-        let s = &mut app.settings_sync;
-        for (k, v) in here {
-            match s.state.get(&k) {
-                Some((old, _)) if *old == v => {}
-                // Changed here: it's newer than anything elsewhere.
-                Some(_) => {
-                    s.state.insert(k, (v, now_ms()));
-                    s.changed = Some(now);
-                }
-                // Not synced before: the account's, if it has one, goes over it.
-                None => {
-                    s.state.insert(k, (v, 0));
-                }
+    let mut changed = false;
+    for (k, v) in here {
+        match s.state.get(&k) {
+            Some((old, _)) if *old == v => {}
+            // Changed here: it's newer than anything elsewhere.
+            Some(_) => {
+                s.state.insert(k, (v, now_ms()));
+                changed = true;
+            }
+            // Not synced before: the account's, if it has one, goes over it.
+            None => {
+                s.state.insert(k, (v, 0));
             }
         }
     }
+    changed
+}
+
+/// One round with the account, in the background.
+fn start(app: &mut App) {
     let s = &mut app.settings_sync;
-    if s.busy || s.retry_at.is_some_and(|t| now < t) {
-        return;
-    }
-    let due = match s.fetched {
-        None => true,
-        Some(t) => t.elapsed() >= EVERY || (refocused && t.elapsed() >= BACK) || s.changed.is_some_and(|c| c.elapsed() >= SETTLE),
-    };
-    if !due {
-        return;
-    }
     s.busy = true;
-    s.fetched = Some(now);
-    s.changed = None;
+    s.opened = true;
+    s.pending = false;
     s.retry_at = None;
     let (api, tx, known, here) = (app.backend.api(), s.tx.clone(), s.playlist.clone(), s.state.clone());
     let wake = app.backend.clone();
