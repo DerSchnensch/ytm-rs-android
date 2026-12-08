@@ -4,7 +4,7 @@ transfer-current-pick = Current pick
 
 transfer-import-title = Import playlists
 transfer-back-settings = Back to Settings
-transfer-import-intro = Copy a playlist from Spotify, Deezer or Apple Music, or any list of songs, into YouTube Music. It runs in the background, so you can keep listening.
+transfer-import-intro = Copy a playlist from Spotify, Deezer, Apple Music or Tidal, or any list of songs, into YouTube Music. It runs in the background, so you can keep listening.
 transfer-youtube-sign-in = Sign in to YouTube Music first
 transfer-youtube-account = The songs go into your YouTube Music account.
 transfer-go-settings = Go to Settings
@@ -182,5 +182,6 @@ transfer-error-deezer-not-found = Deezer couldn't find that playlist. Check that
 transfer-error-empty = That playlist has no songs
 transfer-error-apple-not-found = Apple Music couldn't find that playlist. Check that it's shared publicly.
 transfer-error-apple-share = That playlist is only in your library. In Apple Music, share it (Share Playlist › Copy Link) and paste that link.
+transfer-error-tidal-not-found = Tidal couldn't find that playlist. Check that it's public.
 # Apple Music's page for a very long playlist holds only its first part.
-transfer-apple-partial = the page shows { $shown } of { $total } songs
+transfer-partial = the page shows { $shown } of { $total } songs

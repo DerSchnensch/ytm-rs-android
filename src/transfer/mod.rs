@@ -1,5 +1,5 @@
 //! Copy a playlist into YouTube Music: from Spotify (a playlist, or Liked Songs; spot2ytm,
-//! built in), from Deezer or Apple Music, or a list of songs pasted or opened from a file.
+//! built in), from Deezer, Apple Music or Tidal, or a list of songs pasted or opened from a file.
 //!
 //! A transfer runs on the network runtime while the app keeps playing: read the
 //! playlist, search YouTube Music for every song a few at a time, search the
@@ -11,6 +11,7 @@ pub mod apple;
 pub mod deezer;
 pub mod list;
 pub mod spotify;
+pub mod tidal;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -396,6 +397,7 @@ impl Transfer {
                     }
                     Source::Deezer(id) => deezer::info(&id).await,
                     Source::Apple { storefront, id } => apple::info(&storefront, &id).await,
+                    Source::Tidal(id) => tidal::info(&id).await,
                     Source::Liked => Ok(liked_entry()),
                     Source::List(_) => bail!(crate::tr!("transfer-error-unknown-link")),
                 }
@@ -686,6 +688,7 @@ impl Transfer {
                     }
                     Source::Deezer(id) => deezer::playlist(id, progress).await?,
                     Source::Apple { storefront, id } => apple::playlist(storefront, id, progress).await?,
+                    Source::Tidal(id) => tidal::playlist(id, progress).await?,
                     Source::List(key) => {
                         let (name, tracks) = self.lists.lock().unwrap().get(key).cloned().context(crate::tr!("transfer-error-list-again"))?;
                         spotify::Playlist { name, tracks, skipped: 0 }
@@ -1033,7 +1036,7 @@ async fn follow_short_link(link: &str) -> Result<Source> {
     }
     let page = resp.text().await.unwrap_or_default();
     page.split(['"', '\'', '<', '>', ' ', '\\'])
-        .filter(|s| s.starts_with("https://") && (s.contains("deezer.com/") || s.contains("open.spotify.com/") || s.contains("music.apple.com/")))
+        .filter(|s| s.starts_with("https://") && (s.contains("deezer.com/") || s.contains("open.spotify.com/") || s.contains("music.apple.com/") || s.contains("tidal.com/")))
         .find_map(|s| Source::parse(s).ok())
         .context(crate::tr!("transfer-error-unknown-link"))
 }

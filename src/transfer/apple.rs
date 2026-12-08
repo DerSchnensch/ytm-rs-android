@@ -77,7 +77,7 @@ pub async fn info(storefront: &str, id: &str) -> Result<Entry> {
     let shown = p.items.iter().filter_map(parse_track).count();
     let owner = match p.count {
         Some(total) if total > p.items.len() => {
-            let note = crate::tr!("transfer-apple-partial", shown = shown, total = total);
+            let note = crate::tr!("transfer-partial", shown = shown, total = total);
             if p.curator.is_empty() { note } else { format!("{} · {note}", p.curator) }
         }
         _ => p.curator,

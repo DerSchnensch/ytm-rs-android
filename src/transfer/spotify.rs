@@ -74,6 +74,8 @@ pub enum Source {
     Deezer(String),
     /// An Apple Music playlist: its storefront (the country in the link) and id.
     Apple { storefront: String, id: String },
+    /// A Tidal playlist, by its id (a UUID).
+    Tidal(String),
     /// A list of songs pasted or opened from a file, filed under a hash of it.
     List(String),
 }
@@ -84,7 +86,7 @@ const SHORT_HOSTS: [&str; 5] = ["link.deezer.com", "deezer.page.link", "spotify.
 
 impl Source {
     /// A playlist link from Spotify (open.spotify.com, a `spotify:playlist:` URI, or a bare
-    /// id), Deezer or Apple Music. A short share link is followed first (see `is_short_link`).
+    /// id), Deezer, Apple Music or Tidal. A short share link is followed first (see `is_short_link`).
     pub fn parse(link: &str) -> Result<Self> {
         let link = link.trim();
         if link.ends_with("/collection/tracks") {
@@ -102,6 +104,9 @@ impl Source {
             }
             if matches!(host.as_str(), "music.apple.com" | "itunes.apple.com" | "embed.music.apple.com") {
                 return super::apple::parse(&parts);
+            }
+            if matches!(host.as_str(), "tidal.com" | "www.tidal.com" | "listen.tidal.com" | "embed.tidal.com") {
+                return super::tidal::parse(&parts);
             }
             ensure!(matches!(host.as_str(), "open.spotify.com" | "www.open.spotify.com"), crate::tr!("transfer-error-unknown-link"));
             let parts: Vec<&str> = parts.into_iter().filter(|p| !p.starts_with("intl-")).collect();
@@ -129,6 +134,7 @@ impl Source {
             Self::Liked => "liked".to_owned(),
             Self::Deezer(id) => format!("deezer-{id}"),
             Self::Apple { storefront, id } => format!("apple-{storefront}-{id}"),
+            Self::Tidal(id) => format!("tidal-{id}"),
             Self::List(hash) => format!("list-{hash}"),
         }
     }
@@ -141,6 +147,8 @@ impl Source {
             Self::Deezer(id.to_owned())
         } else if let Some((storefront, id)) = key.strip_prefix("apple-").and_then(|k| k.split_once('-')) {
             Self::Apple { storefront: storefront.to_owned(), id: id.to_owned() }
+        } else if let Some(id) = key.strip_prefix("tidal-") {
+            Self::Tidal(id.to_owned())
         } else if let Some(hash) = key.strip_prefix("list-") {
             Self::List(hash.to_owned())
         } else {
@@ -154,6 +162,7 @@ impl Source {
             Self::Playlist(_) | Self::Liked => "Spotify",
             Self::Deezer(_) => "Deezer",
             Self::Apple { .. } => "Apple Music",
+            Self::Tidal(_) => "Tidal",
             Self::List(_) => crate::tr!("transfer-your-list"),
         }
     }
@@ -712,10 +721,15 @@ mod tests {
         let apple = Source::Apple { storefront: "us".into(), id: "pl.f4d106fed2bd41149aaacabb233eb5eb".into() };
         assert_eq!(Source::parse("https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb?l=en").unwrap(), apple);
         assert!(Source::parse("https://music.apple.com/us/album/x/1440857781").is_err());
+        let tidal = Source::Tidal("b8cb848e-9cd3-4e7f-9f0c-e7b435248f1d".into());
+        for link in ["https://tidal.com/browse/playlist/b8cb848e-9cd3-4e7f-9f0c-e7b435248f1d?u", "https://listen.tidal.com/playlist/b8cb848e-9cd3-4e7f-9f0c-e7b435248f1d", "https://embed.tidal.com/playlists/b8cb848e-9cd3-4e7f-9f0c-e7b435248f1d"] {
+            assert_eq!(Source::parse(link).unwrap(), tidal, "{link}");
+        }
+        assert!(Source::parse("https://tidal.com/browse/album/68639165").is_err());
         assert!(Source::is_short_link("https://link.deezer.com/s/30abcd"));
         assert!(!Source::is_short_link("https://www.deezer.com/playlist/1"));
         // Saved under a key, read back the same.
-        for s in [deezer, apple, Source::Apple { storefront: "de".into(), id: "pl.u-8aAVZAzCoJxaPd".into() }, Source::List("abc123".into()), Source::Liked, Source::Playlist("37i9dQZF1DXcBWIGoYBM5M".into())] {
+        for s in [deezer, apple, tidal, Source::Apple { storefront: "de".into(), id: "pl.u-8aAVZAzCoJxaPd".into() }, Source::List("abc123".into()), Source::Liked, Source::Playlist("37i9dQZF1DXcBWIGoYBM5M".into())] {
             assert_eq!(Source::parse_key(&s.key()), s);
         }
     }
