@@ -20,6 +20,7 @@ mod find;
 mod hotkeys;
 mod integrations;
 mod connect;
+mod settings_sync;
 mod jam;
 mod karaoke;
 mod lists;
@@ -937,6 +938,7 @@ pub struct App {
     jam: jam::Session,
     /// Your other devices on the network (see `connect.rs`).
     connect: connect::Session,
+    settings_sync: settings_sync::Session,
     signing_in: Arc<AtomicBool>,
     toast: Option<(String, f64)>,
     toast_after_unlike: Option<String>,
@@ -1443,6 +1445,7 @@ impl App {
             recognizing: Default::default(),
             jam: Default::default(),
             connect: Default::default(),
+            settings_sync: settings_sync::Session::load(&get),
             toast: None,
             toast_after_unlike: None,
             undo: None,
@@ -2188,6 +2191,7 @@ impl eframe::App for App {
         self.sync_song_notification(ctx);
         self.sync_scrobbles();
         self.sync_server_queue(refocused, now);
+        settings_sync::tick(self, refocused);
         self.tick_updates(ctx, now);
         let np = widgets::NowPlaying {
             song: self.playing_song(),
@@ -2679,9 +2683,10 @@ impl eframe::App for App {
             Repeat::One => "one",
         };
         storage.set_string("repeat", repeat.into());
+        // The settings kept in step across your devices (see `settings_sync`).
+        self.save_synced(storage);
+        self.settings_sync.save(storage);
         let b = |v: bool| if v { "1" } else { "0" }.to_owned();
-        storage.set_string("autoplay", b(self.autoplay));
-        storage.set_string("smart_shuffle", b(self.smart_shuffle));
         storage.set_string("jam_name", self.jam.name.clone());
         let cache = self.logged_in.then(|| AccountCache {
             name: self.account_name.clone(),
@@ -2689,32 +2694,8 @@ impl eframe::App for App {
             playlists: self.library.as_ref().map(|l| l.playlists.clone()).or_else(|| self.sidebar_cache.clone()).unwrap_or_default(),
         });
         storage.set_string("account_cache", cache.and_then(|c| serde_json::to_string(&c).ok()).unwrap_or_default());
-        storage.set_string("normalize", self.normalize.key().to_owned());
-        storage.set_string("log_volume", b(self.log_volume));
-        storage.set_string("pause_fade", b(self.pause_fade));
-        storage.set_string("skip_silence", b(self.skip_silence));
-        storage.set_string("pick_up_queue", b(self.pick_up_queue));
-        storage.set_string("resume_on_open", b(self.resume_on_open));
         storage.set_string("keep_screen_on", b(self.keep_screen_on));
-        storage.set_string("high_quality", b(self.high_quality));
-        storage.set_string("backup_stream", b(self.backup_stream));
         storage.set_string("local_network", b(self.local_network));
-        storage.set_string("play_songs", b(self.play_songs));
-        storage.set_string("show_video", b(self.show_video));
-        storage.set_string("video_quality", self.video_quality.to_string());
-        storage.set_string("video_fill", b(self.video_fill));
-        storage.set_string("ambient_light", b(self.ambient_light));
-        storage.set_string("animated_covers", b(self.animated_covers));
-        storage.set_string("hide_search_videos", b(self.hide_search_videos));
-        storage.set_string("hide_explicit", b(self.hide_explicit));
-        self.rating_settings.save(storage);
-        storage.set_string("list_sorts", serde_json::to_string(&self.find.sorts).unwrap_or_default());
-        storage.set_string("pinned_playlists", serde_json::to_string(&self.pinned).unwrap_or_default());
-        storage.set_string("podcasts", b(self.show_podcasts));
-        storage.set_string("comments", b(self.show_comments));
-        storage.set_string("restricted_mode", b(self.restricted_mode));
-        storage.set_string("content_language", self.locale.hl.to_owned());
-        storage.set_string("content_country", self.locale.gl.to_owned());
         let folder = crate::downloads::folder();
         storage.set_string("download_dir", if folder == crate::downloads::default_folder() { String::new() } else { folder.display().to_string() });
         storage.set_string("download_folder_per_list", b(crate::downloads::per_list()));
@@ -2723,7 +2704,6 @@ impl eframe::App for App {
         storage.set_string("download_opus_only", b(crate::downloads::opus_only()));
         storage.set_string("output_device", self.destination.key());
         storage.set_string("output_device_name", self.destination_name.clone());
-        storage.set_string("language", self.language.clone().unwrap_or_default());
         storage.set_string("auto_update", b(self.auto_update));
         storage.set_string("update_channel", if self.update_nightly { "nightly" } else { "stable" }.to_owned());
         // eframe has just saved the window's geometry. Minimized or in the tray that's
@@ -2749,8 +2729,6 @@ impl eframe::App for App {
         storage.set_string("tray_click_plays", b(self.tray_click_plays));
         storage.set_string("mini_x11", b(self.mini_x11));
         storage.set_string("song_notifications", b(self.song_notifications));
-        let start = START_PAGES.iter().find(|(.., p)| *p == self.start_page).map_or("home", |(k, ..)| k);
-        storage.set_string("start_page", start.to_owned());
         storage.set_string("sidebar_collapsed", b(self.sidebar_collapsed));
         // Pretend versions (dev hook) mustn't decide the real "what's new".
         if std::env::var_os("YTM_UPDATE_AS").is_none() {
@@ -2763,60 +2741,10 @@ impl eframe::App for App {
         storage.set_string("discord", serde_json::to_string(&self.discord_prefs).unwrap_or_default());
         storage.set_string("remote_enabled", b(self.remote_enabled));
         storage.set_string("default_theme", b(false));
-        if dev_var("YTM_APPEARANCE").is_none() {
-            storage.set_string("appearance", self.appearance.key().to_owned());
-            storage.set_string("custom_accent", self.accent_source.key());
-            storage.set_string("mini_color", self.mini_color.map(|c| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())).unwrap_or_default());
-        }
-        if std::env::var_os("YTM_THEME").is_none() {
-            storage.set_string("theme", self.theme_id.clone());
-        }
-        if dev_var("YTM_FONT").is_none() {
-            storage.set_string("font", theme::font_choice());
-        }
-        storage.set_string("accent_controls", b(self.accent_controls));
-        storage.set_string("anim_bg", b(self.anim_bg));
         storage.set_string("queue_width", format!("{:.0}", self.queue_w));
-        storage.set_string("bg_speed", format!("{:.2}", self.bg_speed));
-        storage.set_string("bg_brightness", format!("{:.2}", self.bg_brightness));
-        storage.set_string("anim_speed", shell::save_anim_speed(self.anim_speed));
-        storage.set_string("flat_bg", b(self.flat_bg));
-        if let Some(c) = self.flat_color {
-            storage.set_string("flat_color", format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()));
-        }
-        storage.set_string("glass_on", b(self.glass_on));
         storage.set_string("classic_titlebar", b(self.classic_titlebar));
-        storage.set_string("reactive_bg", b(self.reactive_bg));
-        storage.set_string("visualizer", b(self.visualizer));
-        storage.set_string("dim_bright", b(self.dim_bright));
-        storage.set_string("smooth_scroll", b(self.smooth_scroll));
-        storage.set_string("seek_knob_always", b(self.seek_knob_always));
-        storage.set_string("centered_search_bar", b(self.centered_search_bar));
-        storage.set_string("time_left", b(self.time_left));
-        storage.set_string("sponsorblock", b(self.sponsorblock));
         storage.set_string("download_liked", b(self.download_liked));
         storage.set_string("kept_downloaded", serde_json::to_string(&self.kept_downloaded).unwrap_or_default());
-        storage.set_string("gapless", b(self.gapless));
-        storage.set_string("crossfade", b(self.crossfade));
-        storage.set_string("crossfade_secs", self.crossfade_secs.to_string());
-        storage.set_string("crossfade_skips", b(self.crossfade_skips));
-        storage.set_string("eq", b(self.eq_on));
-        storage.set_string("eq_gains", self.eq_gains.map(|g| g.to_string()).join(","));
-        storage.set_string("eq_no_clip", b(self.eq_no_clip));
-        storage.set_string("crossfeed", self.stereo.crossfeed.key().to_owned());
-        storage.set_string("mono", b(self.stereo.mono));
-        storage.set_string("balance", self.stereo.balance.to_string());
-        storage.set_string("tempo", b(self.tempo_on));
-        storage.set_string("keep_pitch", b(self.keep_pitch));
-        storage.set_string("reverb_room", self.reverb_room.key().to_owned());
-        storage.set_string("show_roman", b(self.show_roman));
-        storage.set_string("show_trans", b(self.show_trans));
-        storage.set_string("quick_lyric_scroll", b(self.quick_lyric_scroll));
-        storage.set_string("lyrics_full_rate", b(self.lyrics_full_rate));
-        // Background test runs mustn't change the listener's sources or per-song picks.
-        if std::env::var_os("YTM_BACKGROUND").is_none() || std::env::var_os("YTM_SAVE_SESSION").is_some() {
-            self.lyric_prefs.save(storage);
-        }
         storage.set_string("np_art", b(self.np_tab == NpTab::Art));
         // Background test runs leave the user's real "last song" alone unless asked, and
         // where long tracks were left.

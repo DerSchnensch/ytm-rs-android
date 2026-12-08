@@ -3506,6 +3506,10 @@ fn popular_new_albums(albums: &[Card], ranked_artists: &[String], preferred_arti
 
 /// "Episodes for later" is listed even when empty; hide it then.
 fn saved_playlist_visible(card: &Card) -> bool {
+    // Where your settings are kept between devices, not music.
+    if card.title == crate::settings_sync::TITLE {
+        return false;
+    }
     // Digits however they're written around ("12 episodes", "12集").
     card.target != Target::Playlist("SE".into()) || card.subtitle.split(|c: char| !c.is_ascii_digit()).any(|w| w.parse::<u64>().is_ok_and(|n| n > 0))
 }

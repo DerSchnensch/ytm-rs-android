@@ -34,6 +34,7 @@ mod downloads;
 mod hotkeys;
 mod images;
 mod connect;
+mod settings_sync;
 mod jam;
 mod innertube;
 mod jsc;
