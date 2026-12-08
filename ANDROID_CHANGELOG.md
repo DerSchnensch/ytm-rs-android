@@ -12,6 +12,15 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - While another device plays, the Play on button lights up with a cast icon. Pick one of this device's own outputs, or tap Play here on the other device's row, to bring the music back.
 - Only the device that plays scrobbles, so songs aren't counted twice.
 - Your phone's volume buttons still change the phone's own volume. Use the volume slider in the app for the other device.
+- Play and pause in Android's media panel and on the lock screen control the other device too, as skip, previous and the seek bar already did.
+
+### Your settings on all your devices
+- Settings follow your Google account: change one on any device, from anywhere, and your other devices take it the next time the app opens there.
+- They're kept in a private playlist on your account named "ytm-rs settings". The app hides it from your library, but YouTube Music's website and the desktop app show it. Please don't edit or delete it.
+- What syncs: theme, accent and backgrounds, playback options, crossfade and gapless, the equalizer, stereo and reverb, lyrics settings, explicit songs, content language and country, podcasts and comments, the start page, pinned playlists and dislike settings.
+- What stays on each device: its window, output device, volume, downloads folder, tray and start-up, Find speakers on your network, and your Last.fm and ListenBrainz sign-ins.
+- If a setting changed on two devices, the newest change wins. A device that syncs for the first time takes your account's settings instead of putting its own over them.
+- It checks once, as the app opens. Changes you make go up within about 30 seconds, or as you leave or close the app. Nothing runs in the background in between.
 
 ### Output devices
 - Play on lists only outputs that play music, each once, by a clear name: Built-in speaker, Wired headphones, and your Bluetooth, USB and HDMI devices by their names.
