@@ -2,6 +2,21 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.1.7] - 2026-12-09
+
+### Your devices, like Spotify Connect
+- Your phone, tablet and other devices running this app find each other when they're signed in to the same Google account and on the same Wi-Fi. Turn on Settings › Playback › Find speakers on your network on each of them.
+- They show up in the Play on menu under Your devices, each with what it's playing. Tap one to move the music there: it carries on from the same spot, with your queue.
+- The device you moved it from becomes a remote. It shows the other device's song, time, queue, volume, shuffle and repeat. Picking a song, play/pause, skipping, dragging the seek bar, changing the queue, volume, shuffle and repeat all happen on the device that plays. The lock screen, the notification and your earbuds control it too.
+- A device where nothing has played for a minute becomes a remote by itself when another of your devices plays. Open the app on your phone while the tablet plays, and the phone shows and controls the tablet.
+- While another device plays, the Play on button lights up with a cast icon. Pick one of this device's own outputs, or tap Play here on the other device's row, to bring the music back.
+- Only the device that plays scrobbles, so songs aren't counted twice.
+- Your phone's volume buttons still change the phone's own volume. Use the volume slider in the app for the other device.
+
+### Output devices
+- Play on lists only outputs that play music, each once, by a clear name: Built-in speaker, Wired headphones, and your Bluetooth, USB and HDMI devices by their names.
+- Picking one plays there. Before, a pick could land on the earpiece or a headset's call line, or not move the sound at all.
+
 ## [1.1.6] - 2026-12-08
 
 ### Updates from this app's own releases
