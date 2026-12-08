@@ -96,7 +96,10 @@ pub fn paint_ripple(ui: &egui::Ui, id: Id, center: Pos2, r0: f32, color: Color32
     let e = theme::ease_out(t);
     let r = r0 * (1.0 + 0.7 * e);
     let a = (1.0 - t).powi(2) * 0.55;
-    ui.painter().circle_stroke(center, r, Stroke::new(2.5 * (1.0 - e) + 0.5, theme::with_alpha(color, a)));
+    // It spreads past the button's bar (the phone's play button sits near its bottom
+    // edge): drawn whole, not cut off at the bar.
+    let painter = ui.painter().with_clip_rect(ui.ctx().content_rect());
+    painter.circle_stroke(center, r, Stroke::new(2.5 * (1.0 - e) + 0.5, theme::with_alpha(color, a)));
 }
 
 /// Which way the next song comes in from: +1 from the right (next, or on by itself), -1
