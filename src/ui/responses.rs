@@ -85,6 +85,17 @@ impl App {
         while let Ok(ev) = self.ch.media_rx.try_recv() {
             match ev {
                 MediaControlEvent::Play | MediaControlEvent::Pause if self.jam.guest() => self.toggle(),
+                // A remote for another of your devices: that device plays or pauses.
+                MediaControlEvent::Play if self.connect.elsewhere() => {
+                    if !self.playing() {
+                        self.toggle();
+                    }
+                }
+                MediaControlEvent::Pause | MediaControlEvent::Stop if self.connect.elsewhere() => {
+                    if self.playing() {
+                        self.toggle();
+                    }
+                }
                 MediaControlEvent::Play if self.resume_at.is_some() => self.toggle(),
                 MediaControlEvent::Play => self.audio.send(AudioCmd::Resume),
                 MediaControlEvent::Pause | MediaControlEvent::Stop => self.audio.send(AudioCmd::Pause),
