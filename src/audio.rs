@@ -1407,6 +1407,9 @@ fn target(preferred: Option<&str>) -> Option<rodio::cpal::Device> {
     let host = rodio::cpal::default_host();
     if let Some(want) = preferred
         && let Some(d) = host.output_devices().ok().and_then(|mut all| all.find(|d| device_id(d).is_some_and(|i| i == want)))
+        // On Android, one picked before only music outputs were offered (the earpiece, a
+        // headset's call line) gives way to where Android plays music.
+        && (!cfg!(target_os = "android") || android_output(&raw_name(&d), d.description().map(|x| x.name().to_owned()).unwrap_or_default().as_str()).is_some())
     {
         return Some(d);
     }
@@ -1584,6 +1587,10 @@ pub struct OutputDevice {
 /// one picked in settings, is listed even where it'd be left out (see `offered`).
 pub fn output_devices(picked: Option<&str>) -> Vec<OutputDevice> {
     let Ok(all) = rodio::cpal::default_host().output_devices() else { return Vec::new() };
+    if cfg!(target_os = "android") {
+        let all = all.filter_map(|d| Some((device_id(&d)?, raw_name(&d), d.description().ok()?.name().to_owned()))).collect();
+        return android_offered(all);
+    }
     let all = all
         .filter_map(|d| {
             let id = device_id(&d)?;
@@ -1594,6 +1601,57 @@ pub fn output_devices(picked: Option<&str>) -> Vec<OutputDevice> {
         })
         .collect();
     offered(all, picked)
+}
+
+/// cpal's full name for a device. On Android it's the product, the kind of output and its
+/// address: "SM-S916B:BuiltinSpeaker", "Galaxy Buds:BluetoothA2DP:AA:BB:CC:DD:EE:FF".
+fn raw_name(d: &rodio::cpal::Device) -> String {
+    #[allow(deprecated)]
+    d.name().unwrap_or_default()
+}
+
+/// An Android output that plays music, by the name to offer it under; `None` for those
+/// that don't: the earpiece and the phone line, a Bluetooth headset's call line (SCO, which
+/// Android lists beside its music one, A2DP, under the same name), and the system's own
+/// (the speaker kept for alarms, the loopback, the tuners). `raw` is cpal's full name (see
+/// `raw_name`), `product` the device's own ("Galaxy Buds"; the phone's model for its own).
+fn android_output(raw: &str, product: &str) -> Option<String> {
+    // Right after the product; failing that, the first part that's a kind.
+    let kind = match raw.strip_prefix(product).and_then(|r| r.strip_prefix(':')) {
+        Some(rest) => rest.split(':').next()?,
+        None => raw.split(':').find(|p| ANDROID_KINDS.contains(p))?,
+    };
+    let own = |fallback: &str| if product.trim().is_empty() { fallback.to_owned() } else { product.trim().to_owned() };
+    Some(match kind {
+        "BuiltinSpeaker" => crate::tr!("settings-built-in-speaker").to_owned(),
+        "WiredHeadphones" | "WiredHeadset" => crate::tr!("settings-wired-headphones").to_owned(),
+        "BluetoothA2DP" | "BleHeadset" | "BleSpeaker" | "BleBroadcast" | "HearingAid" => own("Bluetooth"),
+        "UsbHeadset" | "UsbDevice" | "UsbAccessory" | "Dock" => own("USB"),
+        "Hdmi" | "HdmiArc" | "HdmiEarc" => own("HDMI"),
+        "LineAnalog" | "LineDigital" | "AuxLine" => own(crate::tr!("settings-line-out")),
+        _ => return None,
+    })
+}
+
+/// Android's kinds of output, as cpal names them; `android_output` says which play music.
+const ANDROID_KINDS: [&str; 31] = [
+    "Unknown", "AuxLine", "BleBroadcast", "BleHeadset", "BleSpeaker", "BluetoothA2DP", "BluetoothSCO", "BuiltinEarpiece", "BuiltinMic", "BuiltinSpeaker",
+    "BuiltinSpeakerSafe", "Bus", "Dock", "Fm", "FmTuner", "Hdmi", "HdmiArc", "HdmiEarc", "HearingAid", "Ip", "LineAnalog", "LineDigital", "RemoteSubmix",
+    "Telephony", "TvTuner", "UsbAccessory", "UsbDevice", "UsbHeadset", "WiredHeadphones", "WiredHeadset", "Unsupported",
+];
+
+/// What of Android's outputs (`id`, cpal's full name, product name) to offer: those that
+/// play music, each once by the name it's offered under, sorted by it.
+fn android_offered(all: Vec<(String, String, String)>) -> Vec<OutputDevice> {
+    let mut out: Vec<OutputDevice> = Vec::new();
+    for (id, raw, product) in all {
+        let Some(name) = android_output(&raw, &product) else { continue };
+        if !out.iter().any(|o| o.name == name) {
+            out.push(OutputDevice { id, name });
+        }
+    }
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out
 }
 
 /// What of `all` to offer, by name. Linux's ALSA lists each output many ways (#337): its
@@ -1614,11 +1672,10 @@ fn offered(all: Vec<OutputDevice>, picked: Option<&str>) -> Vec<OutputDevice> {
             Some(rank) => rank + 1,
             None => continue,
         };
-        // Only ALSA lists one output several ways, and Android: each of its outputs once
-        // a way it can play (speaker, earpiece, media, calls…), all under the device's one
-        // name. Elsewhere, two with one name (two of the same headset on a Mac) are two
-        // outputs.
-        let alsa = d.id.starts_with("alsa:") || cfg!(target_os = "android");
+        // Only ALSA lists one output several ways (Android too, which `android_offered`
+        // sorts out). Elsewhere, two with one name (two of the same headset on a Mac) are
+        // two outputs.
+        let alsa = d.id.starts_with("alsa:");
         match out.iter_mut().find(|(_, o)| alsa && o.name == d.name) {
             Some(best) if rank < best.0 => *best = (rank, d),
             Some(_) => {}
@@ -2641,6 +2698,31 @@ mod tests {
         status.cast_clock.store(false, Ordering::Relaxed);
         assert_eq!(status.playback_position(after, from), after);
         assert_eq!(status.lyric_latency(), Duration::from_millis(8_400));
+    }
+
+    #[test]
+    fn android_offers_each_music_output_once() {
+        let d = |id: &str, raw: &str, product: &str| (id.to_owned(), raw.to_owned(), product.to_owned());
+        // As a Galaxy phone lists them with Bluetooth earbuds on: the earpiece first, and
+        // the earbuds' call line before their music one.
+        let listed = vec![
+            d("aaudio:1", "SM-S916B:BuiltinEarpiece", "SM-S916B"),
+            d("aaudio:2", "SM-S916B:BuiltinSpeaker", "SM-S916B"),
+            d("aaudio:3", "SM-S916B:Telephony", "SM-S916B"),
+            d("aaudio:4", "SM-S916B:BuiltinSpeakerSafe", "SM-S916B"),
+            d("aaudio:7", "Galaxy Buds2:BluetoothSCO:AA:BB:CC:DD:EE:FF", "Galaxy Buds2"),
+            d("aaudio:8", "Galaxy Buds2:BluetoothA2DP:AA:BB:CC:DD:EE:FF", "Galaxy Buds2"),
+            d("aaudio:9", "SM-S916B:RemoteSubmix:0", "SM-S916B"),
+            d("aaudio:10", "USB-C Headset:UsbHeadset:card=1;device=0", "USB-C Headset"),
+            d("aaudio:11", "USB-C Headset:UsbHeadset:card=1;device=0", "USB-C Headset"),
+            d("aaudio:12", ":Hdmi", ""),
+        ];
+        let got: Vec<(String, String)> = android_offered(listed).into_iter().map(|o| (o.id, o.name)).collect();
+        let want = [("aaudio:2", "Built-in speaker"), ("aaudio:8", "Galaxy Buds2"), ("aaudio:12", "HDMI"), ("aaudio:10", "USB-C Headset")];
+        assert_eq!(got, want.map(|(i, n)| (i.to_owned(), n.to_owned())));
+        assert_eq!(android_output("x:WiredHeadset", "x").as_deref(), Some("Wired headphones"));
+        // A product named like a kind is still the product.
+        assert_eq!(android_output("BluetoothSCO:BluetoothA2DP:AA:BB", "BluetoothSCO").as_deref(), Some("BluetoothSCO"));
     }
 
     /// ALSA as it lists a PC's outputs under PipeWire (this one's, cut down): the plugins
