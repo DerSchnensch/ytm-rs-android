@@ -10,6 +10,10 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - The Stable/Nightly choice is gone: there are no nightly Android builds.
 - 1.1.5 and earlier still look at the desktop app's releases, so install this version by hand. From here on, the app tells you about new versions itself.
 
+### Music video quality
+- A video's quality shows as YouTube names it. A letterboxed music video in 1080p said "960p" (its picture's height), and other qualities were off the same way.
+- The quality you pick plays as YouTube means it: a portrait 1080p video no longer counts as taller than 1080p and drops to a lower quality.
+
 ## [1.1.5] - 2026-12-08
 
 ### Import playlists from other services
