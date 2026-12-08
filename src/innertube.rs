@@ -198,24 +198,53 @@ pub struct VideoStream {
     pub url: String,
     pub width: u32,
     pub height: u32,
+    /// Its quality as YouTube names it (1080 for "1080p"): not always its height, as a
+    /// letterboxed 1920×800 video is 1080p and a portrait 1080×1920 one too.
+    pub quality: u32,
     /// Last byte of the header.
     pub init_end: u64,
     /// First and last byte of the fragment index.
     pub index: (u64, u64),
 }
 
-/// The best of `formats` at most `max_height` tall. Of two as tall, the lower frame rate:
-/// a 60 fps video takes twice the decoding, which 720p already can't keep up with.
+/// A format's quality as YouTube names it: its `qualityLabel` ("1080p", "720p60"), or
+/// failing that what its size comes to, the height of the 16:9 frame it fills.
+fn quality_of(f: &Value) -> Option<u64> {
+    let label = f["qualityLabel"].as_str().and_then(|l| l.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
+    label.or_else(|| quality_of_size(f["width"].as_u64()?, f["height"].as_u64()?))
+}
+
+/// The quality a video this size is: its short side, or for one wider (or taller) than
+/// 16:9, the short side of the 16:9 frame its long side fills (1920×800 is 1080p);
+/// rounded to the nearest of YouTube's.
+fn quality_of_size(width: u64, height: u64) -> Option<u64> {
+    const QUALITIES: [u64; 9] = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320];
+    let (short, long) = (width.min(height), width.max(height));
+    let fills = short.max(long * 9 / 16);
+    (fills > 0).then(|| QUALITIES.into_iter().min_by_key(|q| q.abs_diff(fills)).unwrap_or(fills))
+}
+
+/// The best of `formats` at most `max_height` (a quality, as 1080 for 1080p). Of two the
+/// same, the lower frame rate: a 60 fps video takes twice the decoding, which 720p
+/// already can't keep up with.
 fn pick_video(formats: &[Value], max_height: u64) -> Option<VideoStream> {
     let range = |v: &Value| Some((v["start"].as_str()?.parse().ok()?, v["end"].as_str()?.parse().ok()?));
     formats
         .iter()
         .filter(|f| f["mimeType"].as_str().is_some_and(|m| m.starts_with("video/mp4") && m.contains("avc1")))
-        .filter(|f| f["height"].as_u64().is_some_and(|h| h <= max_height))
-        .max_by_key(|f| (f["height"].as_u64(), std::cmp::Reverse(f["fps"].as_u64())))
-        .and_then(|f| {
+        .filter_map(|f| Some((f, quality_of(f)?)))
+        .filter(|&(_, q)| q <= max_height)
+        .max_by_key(|&(f, q)| (q, f["height"].as_u64(), std::cmp::Reverse(f["fps"].as_u64())))
+        .and_then(|(f, q)| {
             let (_, init_end) = range(&f["initRange"])?;
-            Some(VideoStream { url: f["url"].as_str()?.to_owned(), width: f["width"].as_u64()? as u32, height: f["height"].as_u64()? as u32, init_end, index: range(&f["indexRange"])? })
+            Some(VideoStream {
+                url: f["url"].as_str()?.to_owned(),
+                width: f["width"].as_u64()? as u32,
+                height: f["height"].as_u64()? as u32,
+                quality: q as u32,
+                init_end,
+                index: range(&f["indexRange"])?,
+            })
         })
 }
 
@@ -348,6 +377,31 @@ mod tests {
         };
         assert_eq!(pick_video(&[at(298, 60), at(136, 30)], 720).unwrap().url, "u136");
         assert_eq!(pick_video(&[at(136, 30), at(298, 60)], 720).unwrap().url, "u136");
+    }
+
+    #[test]
+    fn a_videos_quality_is_youtubes_name_for_it() {
+        // A letterboxed music video: 1920×960 is 1080p, and plays when 1080p is asked.
+        let wide = |label: Option<&str>| {
+            let mut f = json!({"mimeType": "video/mp4; codecs=\"avc1.640028\"", "width": 1920, "height": 960, "url": "u", "initRange": {"start": "0", "end": "1"}, "indexRange": {"start": "2", "end": "3"}});
+            if let Some(l) = label {
+                f["qualityLabel"] = json!(l);
+            }
+            f
+        };
+        for f in [wide(Some("1080p")), wide(None)] {
+            let v = pick_video(&[f], 1080).unwrap();
+            assert_eq!((v.height, v.quality), (960, 1080));
+        }
+        assert_eq!(pick_video(&[wide(Some("1080p60"))], 720), None);
+        // By size alone.
+        assert_eq!(quality_of_size(1920, 800), Some(1080));
+        assert_eq!(quality_of_size(1080, 1920), Some(1080));
+        assert_eq!(quality_of_size(1280, 536), Some(720));
+        assert_eq!(quality_of_size(854, 480), Some(480));
+        assert_eq!(quality_of_size(640, 360), Some(360));
+        assert_eq!(quality_of_size(1440, 1080), Some(1080));
+        assert_eq!(quality_of_size(0, 0), None);
     }
 
     #[test]

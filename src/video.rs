@@ -493,7 +493,7 @@ pub struct Player {
 
 impl Player {
     pub fn start(stream: VideoStream, http: reqwest::Client, status: Arc<AudioStatus>) -> Self {
-        let height = stream.height;
+        let height = stream.quality;
         let shared = Arc::new(Shared::default());
         let (s, clock) = (shared.clone(), status.clone());
         std::thread::Builder::new()
@@ -508,7 +508,8 @@ impl Player {
         Self { shared, status, height }
     }
 
-    /// How tall the stream it plays is: the quality it plays at.
+    /// The quality it plays at, as YouTube names it (1080 for 1080p; not always the
+    /// picture's height).
     pub fn height(&self) -> u32 {
         self.height
     }
