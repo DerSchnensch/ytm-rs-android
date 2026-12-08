@@ -53,6 +53,11 @@ jobs:
           echo "build-tools: $BT, platform: $PLATFORM, ndk: $ANDROID_NDK_LATEST_HOME"
 
       - name: Build libytm_rs.so
+        # Last.fm's API key and secret, from the repository's secrets (build.rs masks
+        # them); without them Last.fm is off in the app.
+        env:
+          YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
         run: cargo ndk -t arm64-v8a -P "$API" build --release --lib 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
 
       - name: Version (the newest in ANDROID_CHANGELOG.md)
