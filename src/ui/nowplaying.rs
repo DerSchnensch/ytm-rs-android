@@ -1770,10 +1770,19 @@ fn video_stage(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::
             app.actions.push(Action::TogglePlay);
         }
     }
-    // Picture in picture at the video's top right while it's pointed at, full screen at
-    // its bottom right.
-    let pointed = if cfg!(target_os = "android") { pointed } else { ui.rect_contains_pointer(picture) };
-    if pointed || hover > 0.0 {
+    // Android: after a tap, full screen's controls along the video's bottom, darkened under
+    // them, fading with the ▶/⏸.
+    if cfg!(target_os = "android") && hover > 0.01 {
+        let bottom = picture.bottom();
+        super::shell::picture_wash(ui.painter(), picture, radius, radius.nw as f32, egui::Rangef::new(bottom - 110.0, bottom), 0.0, 0.7 * hover);
+        let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(picture));
+        bar.multiply_opacity(hover);
+        video_bar(app, &mut bar, picture, bottom - 52.0, track, false);
+    }
+    // Elsewhere, picture in picture at the video's top right while it's pointed at, full
+    // screen at its bottom right.
+    let pointed = !cfg!(target_os = "android") && ui.rect_contains_pointer(picture);
+    if pointed || (!cfg!(target_os = "android") && hover > 0.0) {
         let over = if pointed { 1.0 } else { hover };
         let pip = pos2(picture.right() - 30.0, picture.top() + 30.0);
         if corner_button(ui, pip, icon::PICTURE_IN_PICTURE, &crate::tr!("player-with-shortcut", action = crate::tr!("player-pip"), key = "Ctrl+M"), over).clicked() {
@@ -1957,14 +1966,23 @@ fn video_fullscreen(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model
     let line = track.artist_line();
     widgets::linked_text(ui, pos2(rect.left() + 28.0, rect.top() + 50.0), &line, &track.artists, theme::regular(15.0), theme::text_dim(), text_w, &mut app.actions);
 
+    video_bar(app, ui, rect, rect.bottom() - 66.0, track, true);
+}
+
+/// The video's controls along the bottom of `area`, as on YouTube: the seek bar through
+/// `line_y`, and under it previous, play, next, the volume and the time on the left, and
+/// full screen, picture in picture and the quality on the right. `full`: in full screen,
+/// with its fill button; otherwise over Now playing's video (Android, after a tap), where a
+/// narrow one leaves the volume to the phone's buttons.
+fn video_bar(app: &mut App, ui: &mut Ui, area: Rect, line_y: f32, track: &crate::model::Track, full: bool) {
+    let ctx = ui.ctx().clone();
     let (pos, total) = song_times(app, track);
-    let line_y = rect.bottom() - 66.0;
-    let hit = Rect::from_min_max(pos2(rect.left() + 20.0, line_y - 8.0), pos2(rect.right() - 20.0, line_y + 8.0));
+    let hit = Rect::from_min_max(pos2(area.left() + 20.0, line_y - 8.0), pos2(area.right() - 20.0, line_y + 8.0));
     let accent = app.accent_color();
-    seek_line(app, ui, hit, ui.scope_id().with("video-full-seek"), (pos, total), accent);
+    seek_line(app, ui, hit, ui.scope_id().with(if full { "video-full-seek" } else { "video-seek" }), (pos, total), accent);
 
     // The buttons under it: playing and the volume on the left, the rest on the right.
-    let row = Rect::from_min_max(pos2(rect.left() + 12.0, line_y + 10.0), pos2(rect.right() - 12.0, rect.bottom() - 6.0));
+    let row = Rect::from_min_max(pos2(area.left() + 12.0, line_y + 10.0), pos2(area.right() - 12.0, area.bottom() - 6.0));
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     left.spacing_mut().item_spacing.x = 2.0;
     if icon_button(&mut left, icon::SKIP_BACK, 20.0, crate::tr!("ui-previous"), false).clicked() {
@@ -1977,13 +1995,15 @@ fn video_fullscreen(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model
     if icon_button(&mut left, icon::SKIP_FORWARD, 20.0, crate::tr!("ui-next"), false).clicked() {
         app.next();
     }
-    let vol = app.audio.volume();
-    let vglyph = if vol == 0.0 { icon::VOLUME_X } else if vol < 0.5 { icon::VOLUME_1 } else { icon::VOLUME_2 };
-    if icon_button(&mut left, vglyph, 19.0, if vol > 0.0 { crate::tr!("ui-mute") } else { crate::tr!("ui-unmute") }, false).clicked() {
-        super::mini::toggle_mute(app, &left);
+    if full || area.width() >= 560.0 {
+        let vol = app.audio.volume();
+        let vglyph = if vol == 0.0 { icon::VOLUME_X } else if vol < 0.5 { icon::VOLUME_1 } else { icon::VOLUME_2 };
+        if icon_button(&mut left, vglyph, 19.0, if vol > 0.0 { crate::tr!("ui-mute") } else { crate::tr!("ui-unmute") }, false).clicked() {
+            super::mini::toggle_mute(app, &left);
+        }
+        let (slider, _) = left.allocate_exact_size(vec2(90.0, 20.0), Sense::hover());
+        super::shell::volume_slider(app, &mut left, slider, if full { "video-full-vol" } else { "video-vol" });
     }
-    let (slider, _) = left.allocate_exact_size(vec2(90.0, 20.0), Sense::hover());
-    super::shell::volume_slider(app, &mut left, slider, "video-full-vol");
     left.add_space(14.0);
     if total > 0.0 {
         let g = widgets::time_galley(&left, &super::fmt_running(pos, total, app.time_left), theme::regular(13.5), Color32::WHITE);
@@ -1995,16 +2015,22 @@ fn video_fullscreen(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model
     }
     let mut right = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::right_to_left(egui::Align::Center)));
     right.spacing_mut().item_spacing.x = 2.0;
-    if icon_button(&mut right, icon::SHRINK, 20.0, &crate::tr!("player-with-shortcut", action = crate::tr!("player-exit-full-screen"), key = crate::tr!("settings-esc")), false).clicked() {
-        app.set_fullscreen(&ctx, false);
+    if full {
+        if icon_button(&mut right, icon::SHRINK, 20.0, &crate::tr!("player-with-shortcut", action = crate::tr!("player-exit-full-screen"), key = crate::tr!("settings-esc")), false).clicked() {
+            app.set_fullscreen(&ctx, false);
+        }
+    } else if icon_button(&mut right, icon::EXPAND, 20.0, &crate::tr!("player-with-shortcut", action = crate::tr!("player-full-screen"), key = "F"), false).clicked() {
+        app.set_video_fullscreen(&ctx, true);
     }
     if icon_button(&mut right, icon::PICTURE_IN_PICTURE, 19.0, &crate::tr!("player-with-shortcut", action = crate::tr!("player-pip"), key = "Ctrl+M"), false).clicked() {
         app.actions.push(Action::Mini(true));
     }
-    let fill_action = if app.video_fill { crate::tr!("player-fit-video") } else { crate::tr!("player-fill-video") };
-    let fill_tip = crate::tr!("player-with-shortcut", action = fill_action, key = "Z");
-    if icon_button(&mut right, icon::MAXIMIZE_2, 18.0, &fill_tip, app.video_fill).clicked() {
-        set_video_fill(app, !app.video_fill);
+    if full {
+        let fill_action = if app.video_fill { crate::tr!("player-fit-video") } else { crate::tr!("player-fill-video") };
+        let fill_tip = crate::tr!("player-with-shortcut", action = fill_action, key = "Z");
+        if icon_button(&mut right, icon::MAXIMIZE_2, 18.0, &fill_tip, app.video_fill).clicked() {
+            set_video_fill(app, !app.video_fill);
+        }
     }
     right.add_space(6.0);
     // What it plays at: a video may not come as sharp as asked.
