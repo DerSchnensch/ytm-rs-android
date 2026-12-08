@@ -197,15 +197,24 @@ mod window {
 /// Point every shortcut to this exe at the chosen icon, in the background. The
 /// installer rewrites its shortcuts on each update, so this also runs at launch.
 pub fn sync_shortcuts(id: &'static str, data_dir: &Path) {
-    let data_dir = data_dir.to_owned();
-    std::thread::Builder::new()
-        .name("app-icon".into())
-        .spawn(move || match shortcuts::sync(get(id), &data_dir) {
-            Ok(0) => log::debug!("app icon {id}: shortcuts already up to date"),
-            Ok(n) => log::info!("app icon {id}: updated {n} shortcut(s)"),
-            Err(e) => log::warn!("app icon {id}: couldn't update shortcuts: {e:#}"),
-        })
-        .ok();
+    // Android: the launcher's entry for the app is the one with this icon.
+    #[cfg(target_os = "android")]
+    {
+        let _ = data_dir;
+        crate::android::set_app_icon(id, &ALL.iter().map(|v| v.id).collect::<Vec<_>>());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let data_dir = data_dir.to_owned();
+        std::thread::Builder::new()
+            .name("app-icon".into())
+            .spawn(move || match shortcuts::sync(get(id), &data_dir) {
+                Ok(0) => log::debug!("app icon {id}: shortcuts already up to date"),
+                Ok(n) => log::info!("app icon {id}: updated {n} shortcut(s)"),
+                Err(e) => log::warn!("app icon {id}: couldn't update shortcuts: {e:#}"),
+            })
+            .ok();
+    }
 }
 
 /// Where the shortcuts' icon file lives: next to the settings, so updates keep it.
@@ -492,7 +501,7 @@ mod shortcuts {
     pub use super::desktop::sync;
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
 mod shortcuts {
     pub fn sync(_: &super::Variant, _: &std::path::Path) -> anyhow::Result<usize> {
         Ok(0)
@@ -739,6 +748,20 @@ mod desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Android's launcher icons for each one (`android/res/mipmap-*/ic_launcher_<id>.png`),
+    /// written again when an icon changes: `cargo test -- --ignored android_launcher_icons`.
+    #[test]
+    #[ignore]
+    fn android_launcher_icons() {
+        let res = Path::new(env!("CARGO_MANIFEST_DIR")).join("android/res");
+        for (dir, size) in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)] {
+            for v in ALL.iter().filter(|v| v.id != CLASSIC) {
+                let img = v.rgba(size).unwrap();
+                img.save(res.join(format!("mipmap-{dir}/ic_launcher_{}.png", v.id))).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn every_icon_has_every_size() {

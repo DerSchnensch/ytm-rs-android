@@ -3747,7 +3747,9 @@ fn settings_backdrop(app: &mut App, ui: &mut Ui) {
 /// Settings › App icon.
 fn settings_app_icon(app: &mut App, ui: &mut Ui) {
     // Linux desktops take the icon from the app's menu entry.
-    let (what, more) = if cfg!(target_os = "linux") {
+    let (what, more) = if cfg!(target_os = "android") {
+        (tr!("settings-app-icon-note-android"), " Your launcher can take a moment to catch up.")
+    } else if cfg!(target_os = "linux") {
         (tr!("settings-app-icon-note-linux"), "")
     } else {
         (tr!("settings-app-icon-note"), " A pinned taskbar icon can take a moment to catch up.")

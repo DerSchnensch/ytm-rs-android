@@ -394,6 +394,33 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    /**
+     * Settings › App icon: the launcher entry with icon `id` (one of `all`, comma-separated)
+     * is turned on, then the others off, so the app is never without one.
+     */
+    public void ytmSetIcon(String id, String all) {
+        try {
+            PackageManager pm = getPackageManager();
+            String[] ids = all.split(",");
+            for (int pass = 0; pass < 2; pass++) {
+                for (String v : ids) {
+                    boolean want = v.equals(id);
+                    if ((pass == 0) != want) {
+                        continue;
+                    }
+                    android.content.ComponentName c = new android.content.ComponentName(this, "com.ytmrs.app.Icon_" + v);
+                    int now = pm.getComponentEnabledSetting(c);
+                    boolean on = now == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || (now == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && v.equals("classic"));
+                    if (on != want) {
+                        pm.setComponentEnabledSetting(c, want ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "app icon: " + e);
+        }
+    }
+
     public boolean ytmStopOnClose() {
         return FloatingPlayer.stopOnClose(this);
     }

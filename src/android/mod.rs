@@ -430,6 +430,18 @@ pub fn multicast(on: bool) {
     }
 }
 
+/// Settings › App icon: the launcher shows icon `id` (one of `ids`).
+pub fn set_app_icon(id: &str, ids: &[&str]) {
+    if let Err(e) = with_java(|env, activity| {
+        let id = env.new_string(id)?;
+        let all = env.new_string(ids.join(","))?;
+        env.call_method(activity, "ytmSetIcon", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&id), JValue::Object(&all)])?;
+        Ok(())
+    }) {
+        log::warn!("couldn't change the app icon: {e:#}");
+    }
+}
+
 /// Settings › Mini player › Stop music when closed, as the floating player keeps it.
 pub fn stop_on_close() -> bool {
     static CACHED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
