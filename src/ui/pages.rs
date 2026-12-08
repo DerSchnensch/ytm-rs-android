@@ -3871,8 +3871,9 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
             ui.add_enabled_ui(installed, |ui| toggle(ui, &mut app.auto_update, tr!("settings-automatic-updates")));
         });
         divider(ui);
-        // A Flatpak gets whichever version Flatpak gives it: there's no channel to pick.
-        if !crate::update::flatpak() {
+        // A Flatpak gets whichever version Flatpak gives it, and Android builds have no
+        // nightlies: there's no channel to pick.
+        if !crate::update::flatpak() && !cfg!(target_os = "android") {
             let desc = tr!("extra-channel-release-desc");
             setting_row(ui, tr!("settings-update-channel"), Some(desc), |ui| {
                 ui.add_enabled_ui(installed, |ui| {

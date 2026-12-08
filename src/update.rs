@@ -60,9 +60,24 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-const ALL_RELEASES: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/releases";
-const BY_TAG: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/releases/tags/v";
-pub const RELEASES: &str = "https://github.com/grapedjuice/ytm-rs/releases";
+/// Where releases come from: the desktop app's own repository, or on Android the
+/// Android port's, whose tags are `android-v<version>`.
+macro_rules! releases_of {
+    ($repo:literal, $tag:literal) => {
+        const ALL_RELEASES: &str = concat!("https://api.github.com/repos/", $repo, "/releases");
+        const BY_TAG: &str = concat!("https://api.github.com/repos/", $repo, "/releases/tags/", $tag);
+        pub const RELEASES: &str = concat!("https://github.com/", $repo, "/releases");
+    };
+}
+#[cfg(not(target_os = "android"))]
+releases_of!("grapedjuice/ytm-rs", "v");
+#[cfg(target_os = "android")]
+releases_of!("DerSchnensch/ytm-rs-android", "android-v");
+
+/// A release's version from its tag (`v1.2.3`, or on Android `android-v1.2.3`).
+fn bare(tag: &str) -> &str {
+    tag.strip_prefix("android-").unwrap_or(tag).trim_start_matches('v')
+}
 
 /// The first argument of the staged helper (see [`apply_main`]).
 const APPLY_FLAG: &str = "--apply-update";
@@ -234,6 +249,8 @@ pub fn package_step() -> &'static str {
         crate::tr!("window-package-rpm")
     } else if appimage() {
         crate::tr!("window-package-appimage")
+    } else if cfg!(target_os = "android") {
+        crate::tr!("window-package-apk")
     } else {
         crate::tr!("window-package-download")
     }
@@ -290,6 +307,9 @@ pub(crate) fn bundle_of(exe: &Path) -> Option<&Path> {
 
 /// The release asset this copy updates from.
 fn asset_name(version: &str) -> String {
+    if cfg!(target_os = "android") {
+        return format!("ytm-rs-android-{version}-arm64.apk");
+    }
     let portable = portable_dir().is_some();
     let arch = std::env::consts::ARCH;
     if cfg!(target_os = "linux") && pacman() {
@@ -469,7 +489,7 @@ fn spawn(cmd: &mut Command) -> bool {
     cmd.spawn().inspect_err(|e| log::warn!("update: couldn't start {}: {e}", cmd.get_program().display())).is_ok()
 }
 
-/// `a` is newer than `b` (dotted numeric versions, a leading "v" ignored). A nightly
+/// `a` is newer than `b` (dotted numeric versions, a leading "v" or "android-v" ignored). A nightly
 /// (`0.4.1-nightly.20261126`) is named after the version it leads up to, so it's older
 /// than that release and newer than any lower version; nightlies of a version go by
 /// build. Nightlies before 0.4.1 were named after the release before them
@@ -487,7 +507,7 @@ pub fn newer(a: &str, b: &str) -> bool {
         n => n.to_vec(),
     };
     let parse = |v: &str| {
-        let v = v.trim_start_matches('v');
+        let v = bare(v);
         match v.split_once(NIGHTLY) {
             Some((b, build)) => (base(b), Some(nums(build))),
             None => (base(v), None),
@@ -522,7 +542,7 @@ fn pick_release(feed: serde_json::Value, nightly: bool) -> Option<serde_json::Va
 /// Whether `tag` is the one to install over `current`: newer, or on the stable channel,
 /// the stable release in place of a nightly build.
 fn wanted(tag: &str, current: &str, nightly: bool) -> bool {
-    newer(tag, current) || (!nightly && is_nightly(current) && !is_nightly(tag) && !tag.is_empty() && tag.trim_start_matches('v') != current)
+    newer(tag, current) || (!nightly && is_nightly(current) && !is_nightly(tag) && !tag.is_empty() && bare(tag) != current)
 }
 
 impl Updater {
@@ -571,7 +591,7 @@ impl Updater {
     /// Release notes (Markdown) for `version`, fetched in the background the first time
     /// they're asked for; `None` until they arrive, or if the release has none.
     pub fn notes(&self, version: &str) -> Option<String> {
-        let version = version.trim_start_matches('v').to_owned();
+        let version = bare(version).to_owned();
         {
             let mut notes = self.notes.lock().unwrap();
             if let Some(n) = notes.get(&version) {
@@ -684,14 +704,14 @@ impl Updater {
         let release = pick_release(feed, nightly).ok_or_else(|| anyhow::anyhow!("no releases found"))?;
         let tag = release["tag_name"].as_str().unwrap_or_default();
         if let Some(body) = release["body"].as_str() {
-            self.notes.lock().unwrap().insert(tag.trim_start_matches('v').to_owned(), Some(body.to_owned()));
+            self.notes.lock().unwrap().insert(bare(tag).to_owned(), Some(body.to_owned()));
         }
         let current = current_version();
         if !wanted(tag, &current, nightly) {
             log::info!("update: {current} is current (latest {tag}, {} channel)", if nightly { "nightly" } else { "stable" });
             return Ok(State::UpToDate);
         }
-        let version = tag.trim_start_matches('v').to_owned();
+        let version = bare(tag).to_owned();
         // A Flatpak downloads nothing, so it doesn't wait for an asset (and there's none
         // for every architecture it may run on): the link is to the release's page.
         if flatpak() {
@@ -1082,6 +1102,17 @@ mod tests {
     use reqwest::{StatusCode, header::HeaderMap};
     use serde_json::json;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn android_tags() {
+        assert_eq!(super::bare("android-v1.1.5"), "1.1.5");
+        assert_eq!(super::bare("v0.4.1"), "0.4.1");
+        assert!(newer("android-v1.1.6", "1.1.5"));
+        assert!(!newer("android-v1.1.5", "1.1.5"));
+        assert!(!wanted("android-v1.1.5", "1.1.5", false));
+        let feed = json!([{"tag_name": "android-v1.1.4"}, {"tag_name": "android-v1.1.6", "draft": true}, {"tag_name": "android-v1.1.5"}]);
+        assert_eq!(pick_release(feed, false).unwrap()["tag_name"], "android-v1.1.5");
+    }
 
     #[test]
     fn a_rate_limit_ends_when_github_says() {

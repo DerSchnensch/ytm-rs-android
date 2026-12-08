@@ -1276,7 +1276,7 @@ impl App {
             // A nightly build stays on nightlies until told otherwise. In a Flatpak,
             // Flatpak picks the version, so it's whichever this build is.
             update_nightly: get("update_channel")
-                .filter(|_| !crate::update::flatpak())
+                .filter(|_| !crate::update::flatpak() && !cfg!(target_os = "android"))
                 .map_or_else(|| crate::update::is_nightly(&crate::update::build_version()), |v| v == "nightly"),
             close_to_tray: get("close_to_tray").is_some_and(|v| v == "1"),
             autostart: crate::autostart::Start::from_key(&get("autostart").unwrap_or_default()),

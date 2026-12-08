@@ -52,14 +52,6 @@ jobs:
           echo "ANDROID_JAR=$PLATFORM/android.jar" >> "$GITHUB_ENV"
           echo "build-tools: $BT, platform: $PLATFORM, ndk: $ANDROID_NDK_LATEST_HOME"
 
-      - name: Build libytm_rs.so
-        # Last.fm's API key and secret, from the repository's secrets (build.rs masks
-        # them); without them Last.fm is off in the app.
-        env:
-          YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-          YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-        run: cargo ndk -t arm64-v8a -P "$API" build --release --lib 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
-
       - name: Version (the newest in ANDROID_CHANGELOG.md)
         run: |
           V=$(sed -n 's/^## \[\([0-9]*\.[0-9]*\.[0-9]*\)\].*/\1/p' ANDROID_CHANGELOG.md | head -1)
@@ -68,6 +60,17 @@ jobs:
           echo "V=$V" >> "$GITHUB_ENV"
           echo "VC=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_ENV"
           echo "APK=ytm-rs-android-$V-arm64.apk" >> "$GITHUB_ENV"
+          # The app's own version (Settings › About, and what Updates compares with
+          # the releases here), in place of the desktop version in Cargo.toml.
+          echo "YTM_VERSION=$V" >> "$GITHUB_ENV"
+
+      - name: Build libytm_rs.so
+        # Last.fm's API key and secret, from the repository's secrets (build.rs masks
+        # them); without them Last.fm is off in the app.
+        env:
+          YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+        run: cargo ndk -t arm64-v8a -P "$API" build --release --lib 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
 
       - name: Build APK
         run: |
