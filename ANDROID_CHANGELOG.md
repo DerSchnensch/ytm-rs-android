@@ -8,6 +8,12 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - A page's hearts all show at once as it opens. Before, they popped in one by one while the app asked YouTube Music about each song.
 - Liking a song from its row fills the heart red with a little pop, the same as the heart in the player bar. Liked songs show a red heart in every list.
 
+### Visualizer
+- Settings › Appearance › Visualizer has new options once it's on: style, colors, height and opacity.
+- Styles: Bars (as before), Mirror (low notes in the middle, spreading out to both sides), Wave (one smooth wave, filled below), Segments (like a level meter) and Peaks (bars with caps that drop slowly).
+- Cover colors takes the visualizer's colors from the playing song's cover, up to three of them across the screen, and fades to the next song's colors when it changes. Accent color keeps the one color, as before.
+- Height goes from 10% to 46% of the screen, and opacity from faint to solid.
+
 ## [1.1.7] - 2026-12-09
 
 ### Your devices, like Spotify Connect

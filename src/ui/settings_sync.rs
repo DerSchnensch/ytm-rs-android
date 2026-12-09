@@ -237,6 +237,7 @@ impl App {
         storage.set_string("glass_on", b(self.glass_on));
         storage.set_string("reactive_bg", b(self.reactive_bg));
         storage.set_string("visualizer", b(self.visualizer));
+        self.viz.save(storage);
         storage.set_string("dim_bright", b(self.dim_bright));
         storage.set_string("smooth_scroll", b(self.smooth_scroll));
         storage.set_string("seek_knob_always", b(self.seek_knob_always));
@@ -340,6 +341,7 @@ impl App {
         self.glass_on = on("glass_on", true);
         self.reactive_bg = on("reactive_bg", true);
         self.visualizer = on("visualizer", false);
+        self.viz = super::visualizer::Settings::load(get);
         self.dim_bright = on("dim_bright", true);
         self.smooth_scroll = on("smooth_scroll", true);
         self.seek_knob_always = on("seek_knob_always", false);

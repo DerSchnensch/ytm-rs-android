@@ -3126,6 +3126,46 @@ fn percent_stepper(ui: &mut Ui, v: &mut f32, (min, max, step): (f32, f32, f32), 
     }
 }
 
+/// Settings › Appearance › Visualizer, once it's on: its style, colors, height and opacity.
+fn settings_visualizer(app: &mut App, ui: &mut Ui) {
+    use super::visualizer::{Colors, HEIGHT, OPACITY, Style};
+    const W: f32 = 160.0;
+    divider(ui);
+    setting_row(ui, tr!("settings-visualizer-style"), Some(tr!("settings-visualizer-style-desc")), |ui| {
+        let btn = dropdown_button(ui, app.viz.style.label(), W, tr!("settings-visualizer-style"));
+        widgets::menu_popup(&btn).show(|ui| {
+            widgets::menu_body(ui, W);
+            for s in Style::ALL {
+                if option_row(ui, s.label(), s == app.viz.style).clicked() {
+                    app.viz.style = s;
+                    ui.close();
+                }
+            }
+        });
+    });
+    divider(ui);
+    setting_row(ui, tr!("settings-visualizer-colors"), Some(tr!("settings-visualizer-colors-desc")), |ui| {
+        let btn = dropdown_button(ui, app.viz.colors.label(), W, tr!("settings-visualizer-colors"));
+        widgets::menu_popup(&btn).show(|ui| {
+            widgets::menu_body(ui, W);
+            for c in Colors::ALL {
+                if option_row(ui, c.label(), c == app.viz.colors).clicked() {
+                    app.viz.colors = c;
+                    ui.close();
+                }
+            }
+        });
+    });
+    divider(ui);
+    setting_row(ui, tr!("settings-visualizer-height"), Some(tr!("settings-visualizer-height-desc")), |ui| {
+        percent_stepper(ui, &mut app.viz.height, HEIGHT, tr!("settings-visualizer-taller"), tr!("settings-visualizer-shorter"));
+    });
+    divider(ui);
+    setting_row(ui, tr!("settings-visualizer-opacity"), Some(tr!("settings-visualizer-opacity-desc")), |ui| {
+        percent_stepper(ui, &mut app.viz.opacity, OPACITY, tr!("settings-visualizer-stronger"), tr!("settings-visualizer-fainter"));
+    });
+}
+
 /// Animation speed: [`percent_stepper`]'s steps, and one more past the fastest, Off (#446).
 fn anim_speed_stepper(ui: &mut Ui, v: &mut f32) {
     let (min, max, step) = theme::ANIM_SPEED_RANGE;
@@ -3312,6 +3352,9 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
                 app.audio.set_spectrum(app.visualizer);
             }
         });
+        if app.visualizer {
+            settings_visualizer(app, ui);
+        }
         divider(ui);
         setting_row(ui, tr!("settings-dim-bright-covers"), Some(tr!("settings-dim-bright-covers-desc")), |ui| {
             toggle(ui, &mut app.dim_bright, tr!("settings-dim-bright-covers"));

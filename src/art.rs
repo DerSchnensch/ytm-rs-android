@@ -45,6 +45,10 @@ pub struct Art {
     pub accent: Color32,
     /// How bright the cover is overall, 0..1.
     pub brightness: f32,
+    /// The visualizer's colours from the cover, across it from left to right: the
+    /// accent, then the sleeve's next strongest hues (shades of the accent where it has
+    /// fewer), each readable on the dark UI like the accent.
+    pub palette: [Color32; 3],
 }
 
 /// A picture as a playlist cover: its middle square (covers are square, and the sleeve
@@ -149,7 +153,8 @@ fn backdrop(mut px: Vec<[f32; 3]>, look: &Look) -> Art {
         px = box_blur(&px, SIZE as usize, 6);
     }
     let rgba = px.iter().flat_map(|p| [p[0] as u8, p[1] as u8, p[2] as u8, 255]).collect();
-    Art { rgba, accent: readable(look.accent), brightness }
+    let accent = readable(look.accent);
+    Art { rgba, accent, brightness, palette: palette(accent, &look.others) }
 }
 
 /// `passes` more of the art's blur (a theme's `blurPasses` over the usual).
@@ -183,7 +188,7 @@ pub fn from_frame(frame: &egui::ColorImage) -> Option<Art> {
         px = box_blur(&px, n, 4);
     }
     let rgba = px.iter().flat_map(|p| [p[0] as u8, p[1] as u8, p[2] as u8, 255]).collect();
-    Some(Art { rgba, accent: Color32::WHITE, brightness })
+    Some(Art { rgba, accent: Color32::WHITE, brightness, palette: [Color32::WHITE; 3] })
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -226,6 +231,8 @@ fn box_blur(src: &[[f32; 3]], n: usize, r: usize) -> Vec<[f32; 3]> {
 struct Look {
     accent: Color32,
     colour: f32,
+    /// Up to two more hues the sleeve shows, strongest first, lifted like the accent.
+    others: Vec<Color32>,
 }
 
 /// The accent and the cover's colourfulness, from one pass over the pixels.
@@ -296,7 +303,24 @@ fn analyse(img: &image::RgbImage) -> Look {
         g
     };
     let centred = |&i: &usize| bins[i][3] * 4.0 >= group(i)[3];
-    let vivid = (0..HUE_BINS).filter(centred).map(group).filter(|g| g[4] / n >= VIVID_SHARE).max_by(|a, b| a[3].total_cmp(&b[3]));
+    let hues: Vec<(usize, [f32; 5])> = (0..HUE_BINS).filter(centred).map(|i| (i, group(i))).filter(|(_, g)| g[4] / n >= VIVID_SHARE).collect();
+    let best = hues.iter().max_by(|a, b| a.1[3].total_cmp(&b.1[3])).copied();
+    let vivid = best.map(|(_, g)| g);
+    // The visualizer's other colours: the next strongest hues, each at least 60° from
+    // the ones already picked, so a sleeve's one red doesn't come back as three reds.
+    let mut others = Vec::new();
+    let mut picked: Vec<usize> = best.map(|(i, _)| i).into_iter().collect();
+    let mut rest: Vec<_> = hues.iter().filter(|(i, _)| !picked.contains(i)).copied().collect();
+    rest.sort_by(|a, b| b.1[3].total_cmp(&a.1[3]));
+    for (i, g) in rest {
+        if others.len() == 2 {
+            break;
+        }
+        if picked.iter().all(|&p| i.abs_diff(p).min(HUE_BINS - i.abs_diff(p)) >= 2) {
+            picked.push(i);
+            others.push(lift([g[0] / g[3] * 255.0, g[1] / g[3] * 255.0, g[2] / g[3] * 255.0], 3.5));
+        }
+    }
     let accent = if let Some(v) = vivid {
         // A bright vivid area the sleeve really shows: the score-weighted colour of
         // its strongest hue, lifted for the UI. Full strength, whatever the cover's
@@ -319,7 +343,22 @@ fn analyse(img: &image::RgbImage) -> Look {
         }
         c
     };
-    Look { accent, colour }
+    Look { accent, colour, others }
+}
+
+/// The visualizer's three colours (see [`Art::palette`]): `accent` (already readable),
+/// then `others` made readable, then shades of the accent for what's missing.
+fn palette(accent: Color32, others: &[Color32]) -> [Color32; 3] {
+    let mix = |a: Color32, b: Color32, t: f32| {
+        let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t) as u8;
+        Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+    };
+    let light = mix(accent, Color32::WHITE, 0.45);
+    match others {
+        [] => [accent, light, mix(accent, Color32::BLACK, 0.3)],
+        [b] => [accent, readable(*b), light],
+        [b, c, ..] => [accent, readable(*b), readable(*c)],
+    }
 }
 
 /// Which of [`HUE_BINS`] equal hue sectors a pixel with chroma (`max > min`) falls in.
@@ -368,7 +407,7 @@ pub fn idle() -> Art {
             rgba.extend_from_slice(&[r as u8, g as u8, b as u8, 255]);
         }
     }
-    Art { rgba, accent: crate::theme::RED, brightness: 0.0 }
+    Art { rgba, accent: crate::theme::RED, brightness: 0.0, palette: palette(crate::theme::RED, &[]) }
 }
 
 /// Below this, a background behind white text is left as the theme has it.
@@ -394,6 +433,21 @@ pub fn readable_dim(shown: f32) -> f32 {
 mod tests {
     use super::{READABLE_CAP, READABLE_KNEE, from_cover_frame, process_rgb, readable_dim};
     use super::*;
+
+    /// The visualizer's palette: a cover of red and blue gives both, the bigger first; a
+    /// one-color cover gives shades of its color; a grey one stays grey.
+    #[test]
+    fn the_palette_has_the_covers_colors() {
+        let two = image::RgbImage::from_fn(SIZE, SIZE, |x, _| if x < SIZE * 2 / 3 { image::Rgb([230, 30, 30]) } else { image::Rgb([30, 60, 230]) });
+        let p = process_rgb(&two).palette;
+        assert!(p[0].r() > p[0].b() + 80, "{p:?}");
+        assert!(p[1].b() > p[1].r() + 80, "{p:?}");
+        let one = process_rgb(&image::RgbImage::from_pixel(SIZE, SIZE, image::Rgb([40, 200, 60]))).palette;
+        assert!(one.iter().all(|c| c.g() > c.r() && c.g() > c.b()), "{one:?}");
+        assert_ne!(one[0], one[1]);
+        let grey = process_rgb(&image::RgbImage::from_pixel(SIZE, SIZE, image::Rgb([90, 90, 90]))).palette;
+        assert!(grey.iter().all(|c| c.r() == c.g() && c.g() == c.b()), "{grey:?}");
+    }
 
     /// A wide picture becomes its middle square, scaled down to the cover size, as a JPEG.
     #[test]
