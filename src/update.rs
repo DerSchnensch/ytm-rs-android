@@ -310,8 +310,11 @@ pub(crate) fn bundle_of(exe: &Path) -> Option<&Path> {
 fn asset_name(version: &str) -> String {
     if cfg!(target_os = "android") {
         // The 32-bit build (TVs and TV boxes on 32-bit Android) updates to the 32-bit APK.
-        let abi = if cfg!(target_arch = "arm") { "armv7" } else { "arm64" };
-        return format!("ytm-rs-android-{version}-{abi}.apk");
+        return if cfg!(target_arch = "arm") {
+            format!("ytm-rs-android-tv-{version}-armv7.apk")
+        } else {
+            format!("ytm-rs-android-{version}-arm64.apk")
+        };
     }
     // YTM Windows Companion, released beside the APK.
     if cfg!(port_releases) {

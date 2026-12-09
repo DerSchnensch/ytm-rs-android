@@ -30,8 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: arm64, abi: arm64-v8a, target: aarch64-linux-android, clang: aarch64-linux-android, libdir: aarch64-linux-android }
-          - { name: armv7, abi: armeabi-v7a, target: armv7-linux-androideabi, clang: armv7a-linux-androideabi, libdir: arm-linux-androideabi }
+          - { name: arm64, file: ytm-rs-android, abi: arm64-v8a, target: aarch64-linux-android, clang: aarch64-linux-android, libdir: aarch64-linux-android }
+          - { name: armv7, file: ytm-rs-android-tv, abi: armeabi-v7a, target: armv7-linux-androideabi, clang: armv7a-linux-androideabi, libdir: arm-linux-androideabi }
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -69,7 +69,7 @@ jobs:
           IFS=. read -r MA MI PA <<< "$V"
           echo "V=$V" >> "$GITHUB_ENV"
           echo "VC=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_ENV"
-          echo "APK=ytm-rs-android-$V-${{ matrix.name }}.apk" >> "$GITHUB_ENV"
+          echo "APK=${{ matrix.file }}-$V-${{ matrix.name }}.apk" >> "$GITHUB_ENV"
           # The app's own version (Settings › About, and what Updates compares with
           # the releases here), in place of the desktop version in Cargo.toml.
           echo "YTM_VERSION=$V" >> "$GITHUB_ENV"
@@ -110,7 +110,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ytm-rs-android-${{ env.V }}-${{ matrix.name }}
+          name: ${{ matrix.file }}-${{ env.V }}-${{ matrix.name }}
           path: ${{ env.APK }}
 
   windows:
@@ -180,7 +180,7 @@ jobs:
           test -n "$V"
           echo "V=$V" >> "$GITHUB_ENV"
           echo "APK=dist/ytm-rs-android-$V-arm64.apk" >> "$GITHUB_ENV"
-          echo "APK32=dist/ytm-rs-android-$V-armv7.apk" >> "$GITHUB_ENV"
+          echo "APK32=dist/ytm-rs-android-tv-$V-armv7.apk" >> "$GITHUB_ENV"
           echo "ZIP=dist/ytm-windows-comp-$V.zip" >> "$GITHUB_ENV"
           ls -la dist
 

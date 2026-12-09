@@ -9,7 +9,7 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - The remote's arrows move between buttons, with a ring around the one you're on, and the page scrolls to follow it. OK presses it, and Back goes back as on a phone.
 - Text boxes wait for OK: moving over the search box doesn't open the keyboard, and OK on it starts typing.
 - The remote's play/pause, next and previous buttons control the music, in the app and out of it.
-- A 32-bit APK beside the 64-bit one (`ytm-rs-android-<version>-armv7.apk`), for TVs and TV boxes that run 32-bit Android, as many do. It updates to the 32-bit APK.
+- An Android TV APK beside the phone one (`ytm-rs-android-tv-<version>-armv7.apk`): 32-bit, for TVs and TV boxes that run 32-bit Android, as many do. It updates to the TV APK.
 
 ## [1.2.3] - 2026-12-09
 
