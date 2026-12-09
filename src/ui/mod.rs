@@ -1124,7 +1124,8 @@ impl App {
             ch,
             media,
             awake: crate::awake::Awake::spawn(),
-            discord: discord_enabled.then(crate::discord::Discord::spawn).flatten(),
+            // Not on Android: see `set_discord_enabled`.
+            discord: (discord_enabled && !cfg!(target_os = "android")).then(crate::discord::Discord::spawn).flatten(),
             discord_enabled,
             discord_sent: None,
             discord_prefs: get("discord").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
@@ -3423,7 +3424,7 @@ mod tv_tests {
         ctx.run_ui(raw, |ui| {
             page = ui.put(Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 20.0)), egui::Button::new("page")).id;
             bar = ui.put(Rect::from_min_size(pos2(200.0, 170.0), vec2(40.0, 20.0)), egui::Button::new("bar")).id;
-            let layer = egui::LayerId::new(egui::Order::Middle, Id::new("sheet"));
+            let layer = egui::LayerId::new(egui::Order::Middle, Id::unique("sheet"));
             ui.ctx().memory_mut(|m| m.set_dpad_trap(layer));
             egui::Area::new(layer.id).order(egui::Order::Middle).fixed_pos(pos2(100.0, 10.0)).show(ui.ctx(), |ui| {
                 for i in 0..3 {

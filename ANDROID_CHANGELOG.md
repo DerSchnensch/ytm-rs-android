@@ -11,6 +11,12 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - The remote's play/pause, next and previous buttons control the music, in the app and out of it. Fast-forward and rewind skip 10 seconds.
 - In Settings, the arrows stay in Settings until Back closes it, and the ring only lands on things OK can press (not on the progress line).
 - Lighter on a TV's slower chip: while music plays, the app redraws less often (the progress line still moves smoothly).
+- No mini player or app-icon settings on a TV: nothing floats over a TV's other apps, and its home screen shows the banner.
+
+### Phones and TVs
+- Music is played at the rate Android's own audio mixer runs at (most often 48 kHz, as YouTube's audio), so it isn't resampled twice on the way: less work for the phone or TV with every song.
+- Settings no longer lists Keyboard shortcuts or Discord on Android: neither works without a PC. (Discord's setting is kept for your PCs, as it syncs.)
+- When YouTube asks to confirm the connection isn't a bot, as it often does over a VPN, the song now says so and what to do (turn the VPN off, or leave ytm-rs out of it with your VPN app's split tunneling), instead of "Permission denied". The app also no longer downloads PC tools it can't run on Android in that case.
 - An Android TV APK beside the phone one (`ytm-rs-android-tv-<version>-armv7.apk`): 32-bit, for TVs and TV boxes that run 32-bit Android, as many do. It updates to the TV APK.
 
 ## [1.2.3] - 2026-12-09

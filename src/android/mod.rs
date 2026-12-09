@@ -454,6 +454,18 @@ pub fn pin_icon(png: &[u8]) {
     }
 }
 
+/// The rate Android's own mixer runs at: audio opened at it isn't resampled on the way.
+/// Asked once the activity is up, then kept.
+pub fn output_rate() -> Option<u32> {
+    static RATE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    if let Some(r) = RATE.get() {
+        return Some(*r).filter(|&r| r > 0);
+    }
+    let r = with_java(|env, activity| env.call_method(activity, "ytmOutputRate", "()I", &[])?.i()).ok()?;
+    let r = *RATE.get_or_init(|| u32::try_from(r).unwrap_or(0));
+    Some(r).filter(|&r| r > 0)
+}
+
 /// Whether the app runs on a TV (Android TV / Google TV): driven with a remote's D-pad,
 /// no touchscreen. Asked once the activity is up, then kept.
 pub fn is_tv() -> bool {

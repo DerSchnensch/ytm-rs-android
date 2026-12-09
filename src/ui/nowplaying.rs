@@ -1988,7 +1988,8 @@ fn video_bar(app: &mut App, ui: &mut Ui, area: Rect, line_y: f32, track: &crate:
     } else if icon_button(&mut right, icon::EXPAND, 20.0, &crate::tr!("player-with-shortcut", action = crate::tr!("player-full-screen"), key = "F"), false).clicked() {
         app.set_video_fullscreen(&ctx, true);
     }
-    if icon_button(&mut right, icon::PICTURE_IN_PICTURE, 19.0, &crate::tr!("player-with-shortcut", action = crate::tr!("player-pip"), key = "Ctrl+M"), false).clicked() {
+    // Not on a TV: nothing floats over a TV's other apps.
+    if !super::tv() && icon_button(&mut right, icon::PICTURE_IN_PICTURE, 19.0, &crate::tr!("player-with-shortcut", action = crate::tr!("player-pip"), key = "Ctrl+M"), false).clicked() {
         app.actions.push(Action::Mini(true));
     }
     if full {

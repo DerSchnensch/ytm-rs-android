@@ -1963,6 +1963,18 @@ impl SettingsTab {
         Self::About,
     ];
 
+    /// Whether this category is on this device: Android has no keyboard shortcuts or
+    /// Discord (Discord's app on a phone takes no status from other apps), and a TV no mini
+    /// player or app icon (its home screen shows the banner).
+    pub(super) fn shown(self) -> bool {
+        let android = cfg!(target_os = "android");
+        match self {
+            Self::Shortcuts | Self::Discord => !android,
+            Self::Mini | Self::AppIcon => !super::tv(),
+            _ => true,
+        }
+    }
+
     /// The categories under their group's heading.
     fn groups() -> [(&'static str, &'static [Self]); 4] {
         use SettingsTab::*;
@@ -2300,7 +2312,7 @@ fn settings_body(app: &mut App, ui: &mut Ui, rect: Rect) {
         egui::Frame::new().inner_margin(egui::Margin { left: side, right: side, top: 0, bottom: 0 }).show(ui, |ui| {
             ui.set_width(col);
             if filtering() {
-                for tab in SettingsTab::ALL {
+                for tab in SettingsTab::ALL.into_iter().filter(|t| t.shown()) {
                     FILTER.with_borrow_mut(|f| f.tab = tab.label());
                     settings_tab(app, ui, tab);
                 }
@@ -2430,7 +2442,7 @@ fn settings_nav(app: &mut App, ui: &mut Ui, chevrons: bool) {
         for (i, (group, tabs)) in SettingsTab::groups().into_iter().enumerate() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), if i == 0 { 24.0 } else { 34.0 }), Sense::hover());
             ui.painter().text(pos2(rect.left() + 10.0, rect.bottom() - 7.0), Align2::LEFT_BOTTOM, group, theme::semibold(12.0), theme::text_faint());
-            for &tab in tabs {
+            for &tab in tabs.iter().filter(|t| t.shown()) {
                 let selected = !chevrons && !filtering() && tab == app.settings_tab;
                 if settings_nav_row(ui, tab, selected, chevrons, accent).clicked() {
                     pick = Some(tab);

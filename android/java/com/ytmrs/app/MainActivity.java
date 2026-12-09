@@ -462,6 +462,17 @@ public class MainActivity extends NativeActivity {
     }
 
     /** Whether this is a TV (Android TV / Google TV), driven with a remote's D-pad. */
+    /** The rate Android's own mixer runs at (48000 on most phones and TVs), or 0. */
+    public int ytmOutputRate() {
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        String rate = am == null ? null : am.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE);
+        try {
+            return rate == null ? 0 : Integer.parseInt(rate);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     public boolean ytmIsTv() {
         android.app.UiModeManager ui = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
         return (ui != null && ui.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)

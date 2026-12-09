@@ -1071,6 +1071,16 @@ struct Output {
     checked: Instant,
 }
 
+/// Android: the rate its own mixer runs at (most often 48 kHz, as YouTube's Opus is).
+/// The audio library would open 44.1 kHz instead, and every sample would be resampled
+/// twice, once here and once by Android: a cost that shows on a TV's slower chip.
+fn native_rate() -> Option<rodio::SampleRate> {
+    #[cfg(target_os = "android")]
+    return crate::android::output_rate().and_then(std::num::NonZero::new);
+    #[cfg(not(target_os = "android"))]
+    None
+}
+
 /// How many channels to open an output device with, given what it defaults to: stereo at
 /// most, since the system mixer spreads that across a surround device's speakers.
 fn output_channels(default: u16) -> u16 {
@@ -1085,7 +1095,9 @@ impl Output {
         let found = device.is_some();
         let config = device.and_then(|d| d.default_output_config().ok());
         let channels = config.as_ref().and_then(|c| std::num::NonZero::new(output_channels(c.channels()))).unwrap_or(std::num::NonZero::new(2).unwrap());
-        let rate = config.as_ref().and_then(|c| std::num::NonZero::new(c.sample_rate())).unwrap_or(std::num::NonZero::new(48_000).unwrap());
+        let rate = native_rate()
+            .or_else(|| config.as_ref().and_then(|c| std::num::NonZero::new(c.sample_rate())))
+            .unwrap_or(std::num::NonZero::new(48_000).unwrap());
         let (mixer, source) = rodio::mixer::mixer(channels, rate);
         let lost = Arc::new(AtomicBool::new(false));
         if destination.is_remote() {
@@ -1287,6 +1299,10 @@ impl Output {
         let stereo_sink = if capped {
             std::num::NonZero::new(wanted)
                 .and_then(|n| DeviceSinkBuilder::from_device(device.clone()).ok().map(|b| b.with_channels(n)))
+                .map(|b| match native_rate() {
+                    Some(r) => b.with_sample_rate(r),
+                    None => b,
+                })
                 .and_then(|b| b.with_error_callback(on_error.clone()).open_sink_or_fallback().ok())
                 .filter(|s| s.config().channel_count().get() == wanted)
         } else {
@@ -1297,7 +1313,12 @@ impl Output {
         }
         let opened = match stereo_sink {
             Some(s) => Ok(s),
-            None => DeviceSinkBuilder::from_device(device).and_then(|b| b.with_error_callback(on_error).open_sink_or_fallback()),
+            None => DeviceSinkBuilder::from_device(device)
+                .map(|b| match native_rate() {
+                    Some(r) => b.with_sample_rate(r),
+                    None => b,
+                })
+                .and_then(|b| b.with_error_callback(on_error).open_sink_or_fallback()),
         };
         let sink = match opened {
             Ok(s) => s,

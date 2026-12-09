@@ -23,15 +23,67 @@ env:
   API: "26"
 
 jobs:
+  # What this push builds.
+  # - dev: everything, or only what the commit message names: [phone], [tv], [windows]
+  #   (a test build of the TV app needn't wait for the phone's and the PC's).
+  # - main: nothing, when the dev draft holds all three files built from this same tree:
+  #   they're published as they were tested, in a minute. Otherwise everything.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      apk: ${{ steps.p.outputs.apk }}
+      windows: ${{ steps.p.outputs.windows }}
+      reuse: ${{ steps.p.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -eu
+          V=$(sed -n 's/^## \[\([0-9]*\.[0-9]*\.[0-9]*\)\].*/\1/p' ANDROID_CHANGELOG.md | head -1)
+          # Two APKs: 64-bit for phones and most else, and 32-bit for TVs and TV boxes that
+          # run 32-bit Android (many do, even on a 64-bit chip).
+          ARM64='{"name":"arm64","file":"ytm-rs-android","abi":"arm64-v8a","target":"aarch64-linux-android","clang":"aarch64-linux-android","libdir":"aarch64-linux-android"}'
+          ARMV7='{"name":"armv7","file":"ytm-rs-android-tv","abi":"armeabi-v7a","target":"armv7-linux-androideabi","clang":"armv7a-linux-androideabi","libdir":"arm-linux-androideabi"}'
+          phone=1 tv=1 win=1 reuse=false
+          if [ "$GITHUB_REF" = refs/heads/dev ] && printf '%s' "$MSG" | grep -qiE '\[(phone|tv|windows)\]'; then
+            phone=0 tv=0 win=0
+            if printf '%s' "$MSG" | grep -qi '\[phone\]'; then phone=1; fi
+            if printf '%s' "$MSG" | grep -qi '\[tv\]'; then tv=1; fi
+            if printf '%s' "$MSG" | grep -qi '\[windows\]'; then win=1; fi
+          fi
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            REL=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[] | select(.draft and .name == "dev build")][0] // empty')
+            if [ -n "$REL" ]; then
+              SHA=$(printf '%s' "$REL" | jq -r '.body' | grep -oE 'commit [0-9a-f]{40}' | cut -d' ' -f2 | head -1 || true)
+              HAVE=$(printf '%s' "$REL" | jq -r '.assets[].name' | sort | tr '\n' ' ')
+              WANT=$(printf '%s\n' "ytm-rs-android-$V-arm64.apk" "ytm-rs-android-tv-$V-armv7.apk" "ytm-windows-comp-$V.zip" | sort | tr '\n' ' ')
+              if [ -n "$SHA" ] && [ "$HAVE" = "$WANT" ] && git cat-file -e "$SHA^{commit}" 2>/dev/null \
+                && [ "$(git rev-parse "$SHA^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+                echo "The dev draft was built from this tree ($SHA): publishing its files."
+                reuse=true phone=0 tv=0 win=0
+              fi
+            fi
+          fi
+          APK=$(jq -cn --argjson a "$ARM64" --argjson b "$ARMV7" --arg p "$phone" --arg t "$tv" \
+            '[(if $p == "1" then $a else empty end), (if $t == "1" then $b else empty end)]')
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "windows=$([ "$win" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+          echo "apk: $APK; windows: $win; reuse: $reuse"
+
   apk:
-    # Two APKs: 64-bit for phones and most else, and 32-bit for TVs and TV boxes that run
-    # 32-bit Android (many do, even on a 64-bit chip). Built side by side.
+    needs: plan
+    if: needs.plan.outputs.apk != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: arm64, file: ytm-rs-android, abi: arm64-v8a, target: aarch64-linux-android, clang: aarch64-linux-android, libdir: aarch64-linux-android }
-          - { name: armv7, file: ytm-rs-android-tv, abi: armeabi-v7a, target: armv7-linux-androideabi, clang: armv7a-linux-androideabi, libdir: arm-linux-androideabi }
+        include: ${{ fromJSON(needs.plan.outputs.apk) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -114,6 +166,8 @@ jobs:
           path: ${{ env.APK }}
 
   windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -164,15 +218,30 @@ jobs:
   # a rebuild of the same version replaces only its files and notes. dev: the files go into
   # a draft release, which only the repo's owner sees (and which replaces the last one).
   release:
-    needs: [apk, windows]
+    needs: [plan, apk, windows]
+    # Runs with a part skipped (not built this push), not with one failed.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.apk.result != 'failure' && needs.windows.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse != 'true'
         with:
           path: dist
           merge-multiple: true
+
+      - name: The tested dev draft's files
+        if: needs.plan.outputs.reuse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p dist
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[] | select(.draft and .name == "dev build")][0].id')
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid name; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "dist/$name"
+          done
 
       - name: Version
         run: |
@@ -193,7 +262,9 @@ jobs:
           for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft and .name == "dev build") | .id'); do
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
           done
-          gh release create android-dev "$APK" "$APK32" "$ZIP" --draft --target "$GITHUB_SHA" --title "dev build" --notes "Test build of $V from ${GITHUB_SHA::7}. Not published."
+          FILES=$(for f in "$APK" "$APK32" "$ZIP"; do if [ -f "$f" ]; then echo "$f"; fi; done)
+          # The full commit: publishing on main reuses these files when its tree is this one.
+          gh release create android-dev $FILES --draft --target "$GITHUB_SHA" --title "dev build" --notes "Test build of $V from ${GITHUB_SHA::7} (commit $GITHUB_SHA). Not published."
 
       - name: Publish the release for this version
         if: github.ref == 'refs/heads/main'
@@ -201,6 +272,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          ls "$APK" "$APK32" "$ZIP"
           TAG="android-v$V"
           awk -v v="$V" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' ANDROID_CHANGELOG.md > notes.md
           cat >> notes.md <<NOTES

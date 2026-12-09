@@ -10,7 +10,10 @@ use super::{App, dev_var, notes, updatable};
 impl App {
     pub(super) fn set_discord_enabled(&mut self, enabled: bool) {
         self.discord_enabled = enabled;
-        if enabled {
+        // Android: no Discord app there takes a status from other apps, so nothing is started
+        // (it would look for Discord's desktop pipe every few seconds, for nothing). The
+        // setting itself is kept: it syncs to the account's PCs.
+        if enabled && !cfg!(target_os = "android") {
             if self.discord.is_none() {
                 self.discord = crate::discord::Discord::spawn();
             }
