@@ -10,7 +10,7 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - Playing fills the screen: the cover, the song, the time and big previous, play and next buttons, then Like, Lyrics and Up next, each on a screen of its own. Elsewhere, a strip along the bottom shows what's playing, and OK on it opens Playing.
 - Albums, playlists and artists open as one big page each, with Play and Shuffle and their songs one per row.
 - Settings shows its categories down the left and the one the ring is on beside them.
-- A new banner on the TV's home screen.
+- A new banner on the TV's home screen: the smiley and "Music" in one red badge, sharp at 4K and kept clear of the rounded corners launchers draw (Google TV's and Nimbus's).
 - The remote's arrows move between buttons, with a ring around the one you're on, and the page scrolls to follow it. OK presses it, and Back goes back as on a phone.
 - Text boxes wait for OK: moving over the search box doesn't open the keyboard, and OK on it starts typing.
 - The remote's play/pause, next and previous buttons control the music, in the app and out of it. Fast-forward and rewind skip 10 seconds.
