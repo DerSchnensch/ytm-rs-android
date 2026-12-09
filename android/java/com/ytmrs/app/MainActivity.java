@@ -384,26 +384,28 @@ public class MainActivity extends NativeActivity {
         return name == null ? "Android" : name.trim();
     }
 
-    // Finding and announcing services on the Wi-Fi through Android's own mDNS (Nsd).
+    private android.net.wifi.WifiManager.MulticastLock multicast;
 
-    public void ytmNsdBrowse(int id, String type) {
-        Nsd.browse(this, id, type);
-    }
-
-    public void ytmNsdRegister(int id, String type, String name, int port, String[] kv) {
-        Nsd.register(this, id, type, name, port, kv);
-    }
-
-    public void ytmNsdStop(int id) {
-        Nsd.stop(this, id);
-    }
-
-    /** Waits for what Nsd found next (null if interrupted). */
-    public String ytmNsdNext() {
+    /**
+     * Lets the app hear other devices on the Wi-Fi announce themselves (mDNS): Android
+     * drops multicast packets for apps that don't hold this.
+     */
+    public synchronized void ytmMulticast(boolean on) {
         try {
-            return Nsd.next();
-        } catch (InterruptedException e) {
-            return null;
+            if (on && multicast == null) {
+                android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wifi == null) {
+                    return;
+                }
+                multicast = wifi.createMulticastLock("ytm-rs");
+                multicast.setReferenceCounted(false);
+                multicast.acquire();
+            } else if (!on && multicast != null) {
+                multicast.release();
+                multicast = null;
+            }
+        } catch (Exception e) {
+            android.util.Log.w("ytm-rs", "multicast lock: " + e);
         }
     }
 

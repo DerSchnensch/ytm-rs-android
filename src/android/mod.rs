@@ -12,7 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub mod hint;
 pub mod media;
-pub mod nsd;
 
 use android_activity::AndroidApp;
 use jni::objects::{JObject, JString, JValue};
@@ -429,6 +428,17 @@ pub fn device_name() -> String {
         log::warn!("couldn't read the device's name: {e:#}");
         "Android".to_owned()
     })
+}
+
+/// Hear other devices on the Wi-Fi announce themselves (mDNS), or stop: Android drops
+/// multicast for apps that don't ask for it.
+pub fn multicast(on: bool) {
+    if let Err(e) = with_java(|env, activity| {
+        env.call_method(activity, "ytmMulticast", "(Z)V", &[JValue::Bool(on.into())])?;
+        Ok(())
+    }) {
+        log::warn!("couldn't turn multicast {}: {e:#}", if on { "on" } else { "off" });
+    }
 }
 
 /// Settings › App icon: the launcher shows icon `id` (one of `ids`).

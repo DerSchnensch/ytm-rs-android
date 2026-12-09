@@ -40,8 +40,6 @@ pub struct Session {
     queue_sent: Option<u64>,
     /// Not tried again before then.
     off_until: Option<Instant>,
-    /// Why it couldn't start last time, said in Play on until it does.
-    why_off: Option<String>,
     /// The device this one is a remote for: what plays there shows here, and what's
     /// done here is done there.
     elsewhere: Option<String>,
@@ -115,11 +113,8 @@ fn from_loop(l: Loop) -> Repeat {
 
 /// Connect runs while you're signed in and the app may look on the network (Settings ›
 /// Playback › Find speakers on your network, which it shares with AirPlay and Cast).
-/// Signed in, and on a computer with the network looked over (Settings › Playback; Windows'
-/// firewall asks about it). Android asks nothing, so phones, tablets and TVs always do:
-/// your devices find each other without a switch to find first.
 fn wanted(app: &App) -> bool {
-    app.logged_in && (app.local_network || cfg!(target_os = "android"))
+    app.local_network && app.logged_in
 }
 
 fn device_name() -> String {
@@ -145,11 +140,10 @@ fn kind() -> Kind {
     }
 }
 
-/// Play on opened: look for your other devices directly too (see `Connect::sweep`).
-pub fn sweep(app: &App) {
-    if let Some(c) = &app.connect.conn {
-        c.sweep();
-    }
+fn multicast(on: bool) {
+    #[cfg(target_os = "android")]
+    crate::android::multicast(on);
+    let _ = on;
 }
 
 pub fn tick(app: &mut App) {
@@ -157,9 +151,9 @@ pub fn tick(app: &mut App) {
         release(app);
         if app.connect.conn.take().is_some() {
             app.connect.peers.clear();
+            multicast(false);
         }
         app.connect.off_until = None;
-        app.connect.why_off = None;
         return;
     }
     // Listening together plays the room's songs here.
@@ -170,6 +164,7 @@ pub fn tick(app: &mut App) {
         if app.connect.off_until.is_some_and(|t| Instant::now() < t) {
             return;
         }
+        multicast(true);
         app.connect.conn = Some(Connect::start(&app.backend, device_name(), kind()));
         app.connect.sent = None;
         app.connect.queue_sent = None;
@@ -249,11 +244,11 @@ fn on_event(app: &mut App, e: Event) {
         }
         Event::Off(why) => {
             log::info!("connect: off for now ({why})");
-            app.connect.why_off = Some(why);
             release(app);
             app.connect.conn = None;
             app.connect.peers.clear();
             app.connect.off_until = Some(Instant::now() + RETRY);
+            multicast(false);
         }
     }
 }
@@ -614,25 +609,11 @@ pub fn command(app: &App, id: &str, cmd: Cmd) {
 /// button to pause or play it and one to bring what it plays here. Clicking a device
 /// moves what plays here to it. Nothing when there are none.
 pub fn menu_section(app: &mut App, ui: &mut Ui) {
-    widgets::menu_divider(ui);
-    super::nowplaying::menu_caption(ui, crate::tr!("connect-your-devices"));
     if app.connect.peers.is_empty() {
-        // None found: why, so it's never a mystery.
-        let note = if !app.logged_in {
-            crate::tr!("connect-sign-in").to_owned()
-        } else if !wanted(app) {
-            crate::tr!("connect-needs-network").to_owned()
-        } else if let Some(why) = &app.connect.why_off {
-            crate::tr!("connect-off", error = why.as_str())
-        } else {
-            crate::tr!("connect-looking").to_owned()
-        };
-        let w = ui.available_width() - 24.0;
-        let g = ui.painter().layout(note, super::theme::regular(12.5), super::theme::text_faint(), w);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 14.0), Sense::hover());
-        ui.painter().galley(pos2(r.left() + 12.0, r.top() + 7.0), g, super::theme::text_faint());
         return;
     }
+    widgets::menu_divider(ui);
+    super::nowplaying::menu_caption(ui, crate::tr!("connect-your-devices"));
     let here = handoff(app).is_some();
     let lit = app.accent_color();
     let mut to: Option<(String, Action)> = None;

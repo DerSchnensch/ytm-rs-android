@@ -4,13 +4,8 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 
 ## [1.3.1] - 2026-12-09
 
-### Your devices
-- Found again on Android: your other devices, Chromecast and AirPlay speakers are looked for through Android's own network discovery. On Android 17 the app's own listener heard nothing but itself, so no other device or speaker was ever found.
-- No multicast lock held anymore: Android's discovery does that work.
-- Found even where the router keeps discovery from Wi-Fi devices: when the app starts and when Play on opens, it asks each address on your home network directly, once, for your other devices (port 47130) and Chromecasts. Not on a timer.
-- No crash when a second copy of the app opens (another task, the widget): the running one comes to the front.
-- Phones, tablets and TVs look for your other devices whenever you're signed in: no setting to find and turn on first. (On a computer it's still Settings › Playback › Find speakers on your network, which Windows' firewall asks about.)
-- Play on always has its Your devices section. With none found it says why: not signed in, the setting off on a computer, still looking (and what it takes: the same Wi-Fi, the same account, the app open), or what went wrong.
+### Fixed
+- No crash when a second copy of the app opens (from another task, or the widget): the running one comes to the front instead.
 
 ## [1.3.0] - 2026-12-09
 

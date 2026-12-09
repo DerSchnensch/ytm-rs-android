@@ -79,7 +79,7 @@ const RECHECK: Duration = Duration::from_secs(60);
 static BROWSING: AtomicBool = AtomicBool::new(false);
 /// Settings › Find speakers on your network, as for AirPlay.
 static ALLOWED: AtomicBool = AtomicBool::new(false);
-static DAEMON: Mutex<Option<crate::lan::Stopper>> = Mutex::new(None);
+static DAEMON: Mutex<Option<mdns_sd::ServiceDaemon>> = Mutex::new(None);
 
 /// A lock that a thread which panicked holding it doesn't make unusable.
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -91,7 +91,7 @@ pub fn set_allowed(on: bool) {
     ALLOWED.store(on, Ordering::Relaxed);
     if !on {
         if let Some(d) = lock(&DAEMON).take() {
-            d.stop();
+            let _ = d.shutdown();
         }
         lock(&SPEAKERS).clear();
         lock(&CHECKED).clear();
@@ -105,33 +105,43 @@ pub fn discover() {
         return;
     }
     let spawned = std::thread::Builder::new().name("cast-mdns".into()).spawn(|| {
-        let mut browser = match crate::lan::Browser::new(SERVICE) {
-            Ok(b) => b,
+        let daemon = match mdns_sd::ServiceDaemon::new() {
+            Ok(d) => d,
             Err(e) => {
-                log::warn!("cast: can't look for speakers: {e:#}");
+                log::warn!("cast: can't look for speakers: {e}");
                 BROWSING.store(false, Ordering::Relaxed);
                 return;
             }
         };
         {
             let mut slot = lock(&DAEMON);
-            // Turned off while it started: `set_allowed` had nothing to stop, and the
+            // Turned off while it started: `set_allowed` had no daemon to stop, and the
             // next turn on starts afresh.
             if !ALLOWED.load(Ordering::Relaxed) {
+                let _ = daemon.shutdown();
                 BROWSING.store(false, Ordering::Relaxed);
                 return;
             }
             // Turned off and on while it started: the later one already looks.
             if slot.is_some() {
+                let _ = daemon.shutdown();
                 return;
             }
-            *slot = Some(browser.stopper());
+            *slot = Some(daemon.clone());
         }
-        while let Some(event) = browser.recv() {
+        let events = match daemon.browse(SERVICE) {
+            Ok(r) => r,
+            Err(e) => {
+                log::warn!("cast: can't look for speakers: {e}");
+                return;
+            }
+        };
+        while let Ok(event) = events.recv() {
             match event {
-                crate::lan::Seen::Resolved(s) => {
-                    let txt = |k| s.txt(k);
-                    let Some(ip) = s.v4() else { continue };
+                mdns_sd::ServiceEvent::ServiceResolved(s) => {
+                    let props = &s.txt_properties;
+                    let txt = |k| props.get_property_val_str(k);
+                    let Some(ip) = s.get_addresses_v4().into_iter().min() else { continue };
                     let Some(id) = txt("id").map(|id| id.replace('-', "").to_lowercase()) else { continue };
                     let name = txt("fn").unwrap_or("Chromecast").to_owned();
                     let sp = Speaker { id, name, addr: SocketAddr::new(IpAddr::V4(ip), s.port) };
@@ -150,72 +160,20 @@ pub fn discover() {
                     // Asked aside: a speaker slow to answer doesn't hold up the others.
                     let _ = std::thread::Builder::new().name("cast-check".into()).spawn(move || admit(fullname, sp, asked));
                 }
-                crate::lan::Seen::Removed(fullname) => {
+                mdns_sd::ServiceEvent::ServiceRemoved(_, fullname) => {
                     // In this order, so a check finishing meanwhile doesn't list it again.
                     lock(&CHECKED).remove(&fullname);
                     lock(&SPEAKERS).remove(&fullname);
                 }
+                _ => {}
             }
         }
+        let _ = daemon.shutdown();
     });
     if let Err(e) = spawned {
         log::warn!("cast: can't look for speakers: {e}");
         BROWSING.store(false, Ordering::Relaxed);
     }
-}
-
-/// When `sweep` last asked around.
-static SWEPT: Mutex<Option<Instant>> = Mutex::new(None);
-/// Full names of speakers a sweep found (not mDNS): "<ip>.sweep._googlecast._tcp.local.".
-const SWEPT_SUFFIX: &str = ".sweep._googlecast._tcp.local.";
-
-/// Also asks every address on the home network for a Cast receiver directly, at most
-/// every 20 s: routers that keep mDNS from Wi-Fi devices hide speakers from `discover`.
-pub fn sweep() {
-    if !ALLOWED.load(Ordering::Relaxed) {
-        return;
-    }
-    {
-        let mut last = lock(&SWEPT);
-        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
-            return;
-        }
-        *last = Some(Instant::now());
-    }
-    let _ = std::thread::Builder::new().name("cast-sweep".into()).spawn(|| {
-        let found = crate::lan::sweep(8009);
-        // Ones found before that no longer answer go.
-        lock(&SPEAKERS).retain(|name, sp| !name.ends_with(SWEPT_SUFFIX) || matches!(sp.addr.ip(), IpAddr::V4(ip) if found.contains(&ip)));
-        for ip in found {
-            if lock(&SPEAKERS).values().any(|s| s.addr.ip() == IpAddr::V4(ip)) {
-                continue;
-            }
-            let (id, name) = eureka(ip).unwrap_or_else(|| (format!("cast-{ip}"), format!("Chromecast ({ip})")));
-            let sp = Speaker { id, name, addr: SocketAddr::new(IpAddr::V4(ip), 8009) };
-            let fullname = format!("{ip}{SWEPT_SUFFIX}");
-            let asked = Instant::now();
-            lock(&CHECKED).insert(fullname.clone(), (sp.clone(), asked));
-            admit(fullname, sp, asked);
-        }
-    });
-}
-
-/// A Cast device's id (as its mDNS record gives it) and name, from its setup page.
-fn eureka(ip: std::net::Ipv4Addr) -> Option<(String, String)> {
-    use std::io::{Read, Write};
-    let mut s = std::net::TcpStream::connect_timeout(&SocketAddr::new(IpAddr::V4(ip), 8008), Duration::from_secs(2)).ok()?;
-    s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
-    write!(s, "GET /setup/eureka_info?params=name,device_info HTTP/1.0
-Host: {ip}:8008
-
-").ok()?;
-    let mut raw = Vec::new();
-    let _ = s.read_to_end(&mut raw);
-    let text = String::from_utf8_lossy(&raw);
-    let json: serde_json::Value = serde_json::from_str(text.get(text.find('{')?..=text.rfind('}')?)?).ok()?;
-    let name = json["name"].as_str()?.to_owned();
-    let id = json["device_info"]["ssdp_udn"].as_str().map_or_else(|| format!("cast-{ip}"), |u| u.replace('-', "").to_lowercase());
-    Some((id, name))
 }
 
 /// Lists `sp` if it would play: a speaker in a stereo pair (or one that can't play audio

@@ -4469,7 +4469,6 @@ pub(super) fn play_on_opened(app: &mut App, ctx: &egui::Context) {
     };
     app.output_devices = crate::audio::output_devices(card);
     destination::discover();
-    super::connect::sweep(app);
     // The time first: reading it inside `data_mut` would wait on the lock it holds.
     let now = ctx.input(|i| i.time);
     ctx.data_mut(|d| d.insert_temp(play_on_since(), now));
