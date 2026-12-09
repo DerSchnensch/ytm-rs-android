@@ -6,11 +6,16 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 
 ### Android TV and Google TV
 - The app runs on TVs: it's on the TV's home screen with its own banner, and works with the remote.
+- A layout of its own, made for the remote: a menu down the left (Home, Search, Library, Playing, Settings) and one screen at a time of big tiles in rows. Up and down move between rows, left and right along one, and Left from a screen's edge goes back to the menu. Coming back to a screen puts the ring where it was.
+- Playing fills the screen: the cover, the song, the time and big previous, play and next buttons, then Like, Lyrics and Up next, each on a screen of its own. Elsewhere, a strip along the bottom shows what's playing, and OK on it opens Playing.
+- Albums, playlists and artists open as one big page each, with Play and Shuffle and their songs one per row.
+- Settings shows its categories down the left and the one the ring is on beside them.
+- A new banner on the TV's home screen.
 - The remote's arrows move between buttons, with a ring around the one you're on, and the page scrolls to follow it. OK presses it, and Back goes back as on a phone.
 - Text boxes wait for OK: moving over the search box doesn't open the keyboard, and OK on it starts typing.
 - The remote's play/pause, next and previous buttons control the music, in the app and out of it. Fast-forward and rewind skip 10 seconds.
 - In Settings, the arrows stay in Settings until Back closes it, and the ring only lands on things OK can press (not on the progress line).
-- Lighter on a TV's slower chip: while music plays, the app redraws less often (the progress line still moves smoothly).
+- Smooth where it's watched, light elsewhere: Playing draws every frame the screen shows (60 Hz, or 120 where the TV offers it to apps and Settings › Appearance › High refresh rate is on), and the other screens redraw while music plays only as often as the progress line needs.
 - No mini player or app-icon settings on a TV: nothing floats over a TV's other apps, and its home screen shows the banner.
 
 ### Phones and TVs

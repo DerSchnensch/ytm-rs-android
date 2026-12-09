@@ -69,3 +69,27 @@ nav-all-downloads = All downloads
 nav-offline-track-missing = File unavailable
 nav-offline-downloads = Songs saved on this computer. They play from their files, so they work offline and without signing in.
 nav-no-downloads = No downloads yet. Download a song from its ⋮ menu, or a whole album or playlist from its page.
+
+## The TV's own screens
+tv-home = Home
+tv-search = Search
+tv-library = Library
+tv-playing = Playing
+tv-settings = Settings
+tv-loading = Loading…
+tv-search-hint = Search songs, albums, artists
+tv-songs = Songs
+tv-videos = Videos
+tv-no-results = Nothing found. Try other words.
+tv-play = Play
+tv-pause = Pause
+tv-shuffle = Shuffle
+tv-previous = Previous
+tv-next = Next
+tv-like = Like
+tv-liked = Liked
+tv-lyrics = Lyrics
+tv-up-next = Up next
+tv-top-songs = Top songs
+tv-fans-also-like = Fans also like
+tv-subscribers = { $count } subscribers

@@ -2385,7 +2385,7 @@ fn settings_open(app: &mut App, tab: SettingsTab) {
     app.settings_page = true;
 }
 
-fn settings_tab(app: &mut App, ui: &mut Ui, tab: SettingsTab) {
+pub(super) fn settings_tab(app: &mut App, ui: &mut Ui, tab: SettingsTab) {
     match tab {
         SettingsTab::Playback => {
             settings_playback(app, ui);

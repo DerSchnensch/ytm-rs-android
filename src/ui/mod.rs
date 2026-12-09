@@ -52,6 +52,7 @@ pub use titlebar::{custom as custom_titlebar, init as init_titlebar, inset as ti
 #[cfg(target_os = "macos")]
 pub use titlebar::set_view as set_titlebar_view;
 mod transfer;
+mod tv;
 mod recognize;
 mod undo;
 mod vector;
@@ -1652,6 +1653,10 @@ impl App {
             phone::set_drawer(false);
             return;
         }
+        // The TV's own screens first: Playing's Lyrics or Up next, a blank Search.
+        if tv() && self.dialog.is_none() && tv::back(self, ctx) {
+            return;
+        }
         let covered = self.palette.is_open()
             || self.dialog.is_some()
             || !self.download_confirmations.is_empty()
@@ -2235,9 +2240,10 @@ impl eframe::App for App {
         // the screen's refresh rate" on. Paused draws nothing; buffering and the tray poll
         // at 4 fps. Each egui frame re-lays-out the UI, so frame rate is the main CPU cost.
         let playing = self.playing();
-        // A TV's slower chip, seen from the couch: the line moves under a pixel a frame at
-        // 12 fps on a TV, and the playing row's bars read as smooth at 30.
-        let (glide, bars) = if tv() { (83, 33) } else { (33, 16) };
+        // A TV's Playing screen is the one it's watched on: there, every frame the screen
+        // shows (60 Hz, or 120 where the system offers it and High refresh rate is on);
+        // elsewhere the strip's line, as on other devices.
+        let (glide, bars) = if tv() && self.np_open { (0, 0) } else { (33, 16) };
         if self.window_hidden {
             // In the tray or minimized: nothing to draw, only the player bookkeeping.
             if playing || self.buffering {
@@ -2368,6 +2374,20 @@ impl eframe::App for App {
             dev_screenshot(&ctx, now);
             // The mini player's middle clicks too.
             self.autoscroll.after_frame(&ctx);
+            return;
+        }
+        // A TV has screens of its own, made for the remote (see `tv`).
+        if tv() {
+            tv::ui(self, ui, screen, now);
+            theme::set_mode(&ctx, bar_light);
+            self.draw_dialog(&ctx);
+            notes::dialog(self, &ctx);
+            shell::toast(self, &ctx, now);
+            #[cfg(target_os = "android")]
+            crate::android::hint::frame(_frame.info().cpu_usage);
+            self.autoscroll.after_frame(&ctx);
+            tv_focus_ring(&ctx);
+            theme::set_mode(&ctx, light);
             return;
         }
         // Now playing all the way up paints over all of it, under the player bar too.
