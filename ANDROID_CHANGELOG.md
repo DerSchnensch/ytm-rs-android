@@ -4,8 +4,8 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 
 ## [1.2.3] - 2026-12-09
 
-### On Windows too
-- Each release now has a Windows version of the app beside the APK: `ytm-rs-portable-<version>.zip`. Unzip it anywhere and run `ytm-rs.exe`.
+### YTM Windows Companion
+- Each release now has the app for Windows beside the APK: `ytm-windows-comp-<version>.zip`, with the same version number. Unzip it anywhere and run `ytm-rs.exe`.
 - It's the same app as on your phone, so your PC joins Your devices and settings sync when it's signed in to the same Google account.
 - It keeps its settings in a `data` folder beside it, apart from an installed ytm-rs, and updates itself from these releases.
 

@@ -311,6 +311,10 @@ fn asset_name(version: &str) -> String {
     if cfg!(target_os = "android") {
         return format!("ytm-rs-android-{version}-arm64.apk");
     }
+    // YTM Windows Companion, released beside the APK.
+    if cfg!(port_releases) {
+        return format!("ytm-windows-comp-{version}.zip");
+    }
     let portable = portable_dir().is_some();
     let arch = std::env::consts::ARCH;
     if cfg!(target_os = "linux") && pacman() {

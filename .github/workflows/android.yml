@@ -1,6 +1,6 @@
 name: Android APK and Windows
 
-# Each version is built twice: the APK, and a portable Windows build of the same app (so
+# Each version is built twice: the APK, and YTM Windows Companion, the same app for Windows (so
 # a PC can join Your devices and settings sync). Work in progress goes to `dev`: it's
 # built and kept in a draft only the owner sees, and nothing on the repo's page changes. Only `main` (updated with the owner's go-ahead)
 # publishes a release.
@@ -124,7 +124,7 @@ jobs:
           test -n "$V"
           echo "V=$V" >> "$GITHUB_ENV"
           echo "YTM_VERSION=$V" >> "$GITHUB_ENV"
-          echo "ZIP=ytm-rs-portable-$V.zip" >> "$GITHUB_ENV"
+          echo "ZIP=ytm-windows-comp-$V.zip" >> "$GITHUB_ENV"
 
       - name: Build ytm-rs.exe
         # YTM_PORT_RELEASES: it updates from this repository's releases, not the desktop
@@ -148,7 +148,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ytm-rs-portable-${{ env.V }}
+          name: ytm-windows-comp-${{ env.V }}
           path: ${{ env.ZIP }}
 
   # Each version is its own release, kept: a new version in the changelog makes a new one;
@@ -171,7 +171,7 @@ jobs:
           test -n "$V"
           echo "V=$V" >> "$GITHUB_ENV"
           echo "APK=dist/ytm-rs-android-$V-arm64.apk" >> "$GITHUB_ENV"
-          echo "ZIP=dist/ytm-rs-portable-$V.zip" >> "$GITHUB_ENV"
+          echo "ZIP=dist/ytm-windows-comp-$V.zip" >> "$GITHUB_ENV"
           ls -la dist
 
       - name: Keep the files in a draft release (dev)
@@ -198,7 +198,7 @@ jobs:
           ---
           **Install on Android:** download \`${APK#dist/}\` below and open it on your phone (allow installs from your browser or files app). It installs over any earlier version and keeps your sign-in and settings.
 
-          **On Windows:** download \`${ZIP#dist/}\`, unzip it anywhere and run \`ytm-rs.exe\`. It keeps its settings in a \`data\` folder beside it, apart from an installed ytm-rs, and updates itself from these releases. Sign in with the same Google account as on your phone for Your devices and settings sync.
+          **On Windows (YTM Windows Companion):** download \`${ZIP#dist/}\`, unzip it anywhere and run \`ytm-rs.exe\`. It keeps its settings in a \`data\` folder beside it, apart from an installed ytm-rs, and updates itself from these releases. Sign in with the same Google account as on your phone for Your devices and settings sync.
 
           Built from ${GITHUB_SHA::7}. Full history: [ANDROID_CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/main/ANDROID_CHANGELOG.md).
           NOTES
