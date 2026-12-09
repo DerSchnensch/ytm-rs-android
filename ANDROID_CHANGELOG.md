@@ -2,6 +2,12 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.3.1] - 2026-12-09
+
+### Your devices
+- Phones, tablets and TVs look for your other devices whenever you're signed in: no setting to find and turn on first. (On a computer it's still Settings › Playback › Find speakers on your network, which Windows' firewall asks about.)
+- Play on always has its Your devices section. With none found it says why: not signed in, the setting off on a computer, still looking (and what it takes: the same Wi-Fi, the same account, the app open), or what went wrong.
+
 ## [1.3.0] - 2026-12-09
 
 ### Android TV and Google TV
