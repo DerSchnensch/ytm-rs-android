@@ -4440,89 +4440,107 @@ fn play_on_picker(app: &mut App, ui: &mut Ui) {
 /// "Play on", in `popup` (`opened` this frame): this computer's sound cards, then speakers
 /// on the network. For Settings › Playback and the player bar's button.
 pub(super) fn play_on_menu(app: &mut App, opened: bool, popup: egui::Popup, width: f32) {
-    use crate::destination::{self, Destination};
-    // Listed when opened, so a device that just connected shows up. Only then: the player
-    // bar draws this every frame, and listing asks the system each time.
-    // When speakers began to be looked for, to say so for a while: they answer in seconds.
-    let since = egui::Id::unique("play-on-looking");
     if opened {
-        let card = match &app.destination {
-            Destination::Local(id) => id.as_deref(),
-            Destination::Remote { .. } => None,
-        };
-        app.output_devices = crate::audio::output_devices(card);
-        destination::discover();
-        // The time first: reading it inside `data_mut` would wait on the lock it holds.
-        let now = popup.ctx().input(|i| i.time);
-        popup.ctx().data_mut(|d| d.insert_temp(since, now));
+        play_on_opened(app, popup.ctx());
     }
-    let mut pick: Option<(Destination, String)> = None;
+    let mut pick = None;
     // It stays open on a pick, to watch the speaker connect or pick again.
     popup.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        // Speakers turn up as they answer, and connect a while after they're picked.
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         widgets::menu_body(ui, width);
         // As tall as what's in it: it scrolls only past what the window has room for.
         let room = ui.ctx().content_rect().height() - 140.0;
-        dropdown_list(ui, room.max(200.0), |ui| {
-            super::nowplaying::menu_caption(ui, tr!("settings-this-computer"));
-            let speaker = Some(theme::icon::MONITOR_SPEAKER);
-            // While another of your devices plays, none of this one's outputs is.
-            let here = !app.connect.elsewhere();
-            // A sound card plays at once: nothing to watch, so the menu closes as it did.
-            if option_row_marked(ui, system_default(), speaker, here && app.destination == Destination::Local(None)).clicked() {
-                pick = Some((Destination::Local(None), String::new()));
-                ui.close();
-            }
-            for d in &app.output_devices {
-                if option_row_marked(ui, &d.name, speaker, here && app.destination == Destination::Local(Some(d.id.clone()))).clicked() {
-                    pick = Some((Destination::Local(Some(d.id.clone())), d.name.clone()));
-                    ui.close();
-                }
-            }
-            super::connect::menu_section(app, ui);
-            widgets::menu_divider(ui);
-            super::nowplaying::menu_caption(ui, tr!("settings-on-your-network"));
-            // Speakers need the network looked over, which Windows' firewall asks about:
-            // only once it's asked for. The menu stays open for them to turn up. It's the
-            // setting in Settings › Playback, so it stays on: its switch turns it off here too.
-            let hint = (!app.local_network).then(|| tr!("settings-local-network-hint"));
-            if switch_row(ui, theme::icon::AIRPLAY, &mut app.local_network, tr!("settings-local-network"), hint).changed() {
-                app.set_local_network();
-                if app.local_network {
-                    let now = ui.input(|i| i.time);
-                    ui.data_mut(|d| d.insert_temp(since, now));
-                }
-            }
-            if !app.local_network {
-                return;
-            }
-            let found = destination::receivers();
-            let state = app.audio.remote_state();
-            for r in &found {
-                if speaker_row(ui, r, here && app.destination.has(&r.id), &state).clicked() {
-                    pick = Some((Destination::speaker(r), r.name.clone()));
-                }
-            }
-            // Looking, for `LOOKING` after it's opened; then nothing, or that there's none.
-            const LOOKING: f64 = 8.0;
-            let now = ui.input(|i| i.time);
-            let looking = ui.data(|d| d.get_temp::<f64>(since)).is_some_and(|t| now - t < LOOKING);
-            let note = match (looking, found.is_empty()) {
-                (true, true) => Some(tr!("settings-airplay-searching")),
-                (true, false) => Some(tr!("settings-speakers-searching-more")),
-                (false, true) => Some(tr!("settings-speakers-none")),
-                (false, false) => None,
-            };
-            if let Some(note) = note {
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-                if looking {
-                    spinner(ui, pos2(r.left() + 20.0, r.center().y), 5.0, theme::text_faint());
-                }
-                widgets::text_at(ui, pos2(r.left() + 38.0, r.center().y - 8.0), note, theme::regular(13.0), theme::text_faint(), r.width() - 50.0);
-            }
-        });
+        dropdown_list(ui, room.max(200.0), |ui| play_on_list(app, ui, &mut pick));
     });
+    play_on_pick(app, pick);
+}
+
+/// When speakers began to be looked for, to say so for a while: they answer in seconds.
+fn play_on_since() -> egui::Id {
+    egui::Id::unique("play-on-looking")
+}
+
+/// "Play on" opened: its outputs listed, so a device that just connected shows up. Only
+/// then: the player bar draws the menu every frame, and listing asks the system each time.
+pub(super) fn play_on_opened(app: &mut App, ctx: &egui::Context) {
+    use crate::destination::{self, Destination};
+    let card = match &app.destination {
+        Destination::Local(id) => id.as_deref(),
+        Destination::Remote { .. } => None,
+    };
+    app.output_devices = crate::audio::output_devices(card);
+    destination::discover();
+    // The time first: reading it inside `data_mut` would wait on the lock it holds.
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|d| d.insert_temp(play_on_since(), now));
+}
+
+/// What "Play on" lists: this device's outputs, your other devices, and speakers on the
+/// network. A row picked sets `pick`, for [`play_on_pick`].
+pub(super) fn play_on_list(app: &mut App, ui: &mut Ui, pick: &mut Option<(crate::destination::Destination, String)>) {
+    use crate::destination::{self, Destination};
+    let since = play_on_since();
+    // Speakers turn up as they answer, and connect a while after they're picked.
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+    super::nowplaying::menu_caption(ui, tr!("settings-this-computer"));
+    let speaker = Some(theme::icon::MONITOR_SPEAKER);
+    // While another of your devices plays, none of this one's outputs is.
+    let here = !app.connect.elsewhere();
+    // A sound card plays at once: nothing to watch, so the menu closes as it did.
+    if option_row_marked(ui, system_default(), speaker, here && app.destination == Destination::Local(None)).clicked() {
+        *pick = Some((Destination::Local(None), String::new()));
+        ui.close();
+    }
+    for d in &app.output_devices {
+        if option_row_marked(ui, &d.name, speaker, here && app.destination == Destination::Local(Some(d.id.clone()))).clicked() {
+            *pick = Some((Destination::Local(Some(d.id.clone())), d.name.clone()));
+            ui.close();
+        }
+    }
+    super::connect::menu_section(app, ui);
+    widgets::menu_divider(ui);
+    super::nowplaying::menu_caption(ui, tr!("settings-on-your-network"));
+    // Speakers need the network looked over, which Windows' firewall asks about:
+    // only once it's asked for. The menu stays open for them to turn up. It's the
+    // setting in Settings › Playback, so it stays on: its switch turns it off here too.
+    let hint = (!app.local_network).then(|| tr!("settings-local-network-hint"));
+    if switch_row(ui, theme::icon::AIRPLAY, &mut app.local_network, tr!("settings-local-network"), hint).changed() {
+        app.set_local_network();
+        if app.local_network {
+            let now = ui.input(|i| i.time);
+            ui.data_mut(|d| d.insert_temp(since, now));
+        }
+    }
+    if !app.local_network {
+        return;
+    }
+    let found = destination::receivers();
+    let state = app.audio.remote_state();
+    for r in &found {
+        if speaker_row(ui, r, here && app.destination.has(&r.id), &state).clicked() {
+            *pick = Some((Destination::speaker(r), r.name.clone()));
+        }
+    }
+    // Looking, for `LOOKING` after it's opened; then nothing, or that there's none.
+    const LOOKING: f64 = 8.0;
+    let now = ui.input(|i| i.time);
+    let looking = ui.data(|d| d.get_temp::<f64>(since)).is_some_and(|t| now - t < LOOKING);
+    let note = match (looking, found.is_empty()) {
+        (true, true) => Some(tr!("settings-airplay-searching")),
+        (true, false) => Some(tr!("settings-speakers-searching-more")),
+        (false, true) => Some(tr!("settings-speakers-none")),
+        (false, false) => None,
+    };
+    if let Some(note) = note {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        if looking {
+            spinner(ui, pos2(r.left() + 20.0, r.center().y), 5.0, theme::text_faint());
+        }
+        widgets::text_at(ui, pos2(r.left() + 38.0, r.center().y - 8.0), note, theme::regular(13.0), theme::text_faint(), r.width() - 50.0);
+    }
+}
+
+/// Plays on what was picked in "Play on".
+pub(super) fn play_on_pick(app: &mut App, pick: Option<(crate::destination::Destination, String)>) {
     if let Some((to, name)) = pick {
         // Picking an output here brings back what plays on another of your devices.
         super::connect::bring_back(app);

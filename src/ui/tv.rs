@@ -29,6 +29,8 @@ enum Sub {
     None,
     Lyrics,
     UpNext,
+    /// Where it plays: this TV, your other devices, speakers.
+    PlayOn,
 }
 
 /// What the TV screens remember between frames.
@@ -141,6 +143,9 @@ pub(super) fn ui(app: &mut App, ui: &mut Ui, screen_rect: Rect, now: f64) {
     set_state(&ctx, s);
 
     super::shell::background_full(app, ui, screen_rect, now);
+    if shown == Screen::Playing {
+        playing_backdrop(app, ui, screen_rect, now);
+    }
     let rail = Rect::from_min_size(screen_rect.min, vec2(RAIL_W, screen_rect.height()));
     let content = Rect::from_min_max(pos2(rail.right(), screen_rect.top()), screen_rect.max);
     // The rail's panel, a shade over the background.
@@ -501,9 +506,13 @@ fn library(app: &mut App, ui: &mut Ui, acts: &mut Vec<Action>) {
 }
 
 /// A big rounded button with a label (and an icon before it).
+fn big_button_width(ui: &Ui, label: &str, glyph: Option<char>) -> f32 {
+    ui.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), theme::semibold(16.0), Color32::WHITE).size().x) + if glyph.is_some() { 64.0 } else { 44.0 }
+}
+
 fn big_button(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool) -> Response {
     let font = theme::semibold(16.0);
-    let w = ui.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x) + if glyph.is_some() { 64.0 } else { 44.0 };
+    let w = big_button_width(ui, label, glyph);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 46.0), Sense::click());
     let resp = named(resp, label);
     note(ui, resp.id);
@@ -671,65 +680,122 @@ fn round_button(ui: &mut Ui, center: egui::Pos2, r: f32, name: &str, paint: impl
     let rect = Rect::from_center_size(center, egui::Vec2::splat(2.0 * r));
     let resp = named(ui.interact(rect, ui.scope_id().with(("tv-round", name)), Sense::click()), name);
     note(ui, resp.id);
-    let fill = if resp.has_focus() { theme::text() } else { theme::glass(0.1) };
+    let fill = if resp.has_focus() { theme::text() } else { theme::glass(0.12) };
     ui.painter().circle_filled(center, r, fill);
     paint(ui, center, if resp.has_focus() { theme::on_fill(theme::text()) } else { theme::text() });
     resp
 }
 
-/// Playing: the cover, the song, the time, and big controls; Lyrics and Up next each
-/// open their own screen.
+/// Playing's background: the now-playing view's own (your theme's cover, still or
+/// moving), over the whole screen, the menu's shade on top of it.
+pub(super) fn playing_backdrop(app: &mut App, ui: &mut Ui, screen_rect: Rect, now: f64) {
+    super::nowplaying::backdrop(app, ui, screen_rect, screen_rect, now, None);
+}
+
+fn set_sub(ctx: &egui::Context, sub: Sub) {
+    let mut s = state(ctx);
+    s.sub = sub;
+    set_state(ctx, s);
+}
+
+/// The cover with the song under it, down the left of Lyrics, Up next and Play on. The
+/// room left beside it.
+fn side(ui: &mut Ui, t: &Track, area: Rect, heading: &str) -> Rect {
+    let w = (area.width() * 0.34).min(area.height() - 110.0);
+    let cover = Rect::from_min_size(pos2(area.left(), area.center().y - (w + 70.0) / 2.0), egui::Vec2::splat(w));
+    widgets::soft_shadow(ui, cover, 12.0, 28.0, 0.5);
+    paint_cover(ui, cover, &t.thumbs, 12.0, 1.0);
+    let title = widgets::galley_wrapped(ui, &t.title, theme::semibold(19.0), theme::text(), w, 2);
+    let th = title.size().y;
+    ui.painter().galley(pos2(cover.left(), cover.bottom() + 14.0), title, theme::text());
+    let by = widgets::galley_wrapped(ui, &artists(t), theme::regular(14.0), theme::text_dim(), w, 1);
+    ui.painter().galley(pos2(cover.left(), cover.bottom() + 18.0 + th), by, theme::text_dim());
+    let right = Rect::from_min_max(pos2(cover.right() + 44.0, area.top()), area.max);
+    ui.painter().text(right.left_top(), Align2::LEFT_TOP, heading, theme::semibold(22.0), theme::text());
+    right.with_min_y(right.top() + 44.0)
+}
+
+/// Playing: the cover, the song, the time, and big controls; Lyrics, Up next and Play on
+/// each open their own screen, the cover still beside them.
 fn playing(app: &mut App, ui: &mut Ui, now: f64) {
     let Some(t) = app.current().cloned() else { return };
     let sub = state(ui.ctx()).sub;
-    let area = ui.max_rect().shrink2(vec2(0.0, 30.0));
+    let area = ui.max_rect().shrink2(vec2(10.0, 34.0));
     match sub {
         Sub::Lyrics => {
-            let head = Rect::from_min_size(area.min, vec2(area.width(), 40.0));
-            ui.painter().text(head.left_center(), Align2::LEFT_CENTER, crate::tr!("tv-lyrics"), theme::semibold(22.0), theme::text());
+            let right = side(ui, &t, area, crate::tr!("tv-lyrics"));
             // Nothing to press here: Back returns to Playing.
-            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(area.with_min_y(head.bottom() + 10.0)));
-            super::nowplaying::lyrics_panel(app, &mut panel, area.with_min_y(head.bottom() + 10.0), now, true);
+            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right));
+            panel.set_clip_rect(right.expand2(vec2(0.0, 30.0)).intersect(ui.clip_rect()));
+            super::nowplaying::lyrics_panel(app, &mut panel, right, now, false);
             return;
         }
         Sub::UpNext => {
-            let head = Rect::from_min_size(area.min, vec2(area.width(), 40.0));
-            ui.painter().text(head.left_center(), Align2::LEFT_CENTER, crate::tr!("tv-up-next"), theme::semibold(22.0), theme::text());
-            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(area.with_min_y(head.bottom() + 10.0)));
+            let right = side(ui, &t, area, crate::tr!("tv-up-next"));
+            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right));
+            panel.set_clip_rect(right);
             super::shell::queue_drawer(app, &mut panel);
+            return;
+        }
+        Sub::PlayOn => {
+            let right = side(ui, &t, area, crate::tr!("tv-play-on"));
+            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right));
+            panel.set_clip_rect(right);
+            let mut pick = None;
+            egui::ScrollArea::vertical().id_salt("tv-play-on").auto_shrink(false).show(&mut panel, |ui| {
+                ui.set_max_width(ui.available_width().min(520.0));
+                super::pages::play_on_list(app, ui, &mut pick);
+            });
+            super::pages::play_on_pick(app, pick);
             return;
         }
         Sub::None => {}
     }
-    let side = (area.height() - 20.0).min(area.width() * 0.42).max(120.0);
-    let cover = Rect::from_min_size(pos2(area.left() + 10.0, area.center().y - side / 2.0), egui::Vec2::splat(side));
-    paint_cover(ui, cover, &t.thumbs, 14.0, 1.0);
-    let x = cover.right() + 40.0;
-    let w = (area.right() - x - 10.0).max(60.0);
-    let mut y = cover.top() + 20.0;
-    let title = widgets::galley_wrapped(ui, &t.title, theme::semibold(32.0), theme::text(), w, 2);
+    let side_len = (area.height() - 10.0).min(area.width() * 0.42).max(120.0);
+    let cover = Rect::from_min_size(pos2(area.left(), area.center().y - side_len / 2.0), egui::Vec2::splat(side_len));
+    widgets::soft_shadow(ui, cover, 16.0, 40.0, 0.55);
+    paint_cover(ui, cover, &t.thumbs, 16.0, 1.0);
+    let x = cover.right() + 48.0;
+    let w = (area.right() - x).max(60.0);
+    let title = widgets::galley_wrapped(ui, &t.title, theme::semibold(34.0), theme::text(), w, 2);
+    let by = widgets::galley_wrapped(ui, &artists(&t), theme::regular(19.0), theme::text_dim(), w, 1);
+    let album = t.album.as_ref().map(|a| widgets::galley_wrapped(ui, &a.name, theme::regular(15.0), theme::text_faint(), w, 1));
+    // The words, the time and the buttons as one block, centered beside the cover, all
+    // in the title's column: from its left edge to the progress line's right end.
+    let block = title.size().y + 8.0 + by.size().y + album.as_ref().map_or(0.0, |g| 4.0 + g.size().y) + 34.0 + 40.0 + 36.0 + 72.0 + 24.0 + 46.0;
+    let mut y = cover.center().y - block / 2.0;
     let th = title.size().y;
     ui.painter().galley(pos2(x, y), title, theme::text());
-    y += th + 6.0;
-    let by = widgets::galley_wrapped(ui, &artists(&t), theme::regular(18.0), theme::text_dim(), w, 1);
+    y += th + 8.0;
+    let bh = by.size().y;
     ui.painter().galley(pos2(x, y), by, theme::text_dim());
-    y += 44.0;
+    y += bh;
+    if let Some(g) = album {
+        let h = g.size().y;
+        ui.painter().galley(pos2(x, y + 4.0), g, theme::text_faint());
+        y += 4.0 + h;
+    }
+    y += 34.0;
     // The time: a line, and how far in of how long.
     let status = app.audio.status.clone();
     let total = status.duration().map(|d| d.as_secs_f32()).or(t.duration.map(|d| d as f32)).unwrap_or(0.0);
     let pos = status.position_smooth().as_secs_f32().min(total.max(0.0));
-    let line = Rect::from_min_size(pos2(x, y), vec2(w, 4.0));
-    ui.painter().rect_filled(line, 2.0, theme::glass(0.15));
+    let line = Rect::from_min_size(pos2(x, y), vec2(w, 5.0));
+    ui.painter().rect_filled(line, 2.5, theme::glass(0.18));
     if total > 0.0 {
-        ui.painter().rect_filled(Rect::from_min_size(line.min, vec2(w * (pos / total).clamp(0.0, 1.0), 4.0)), 2.0, app.accent_color());
+        let done = w * (pos / total).clamp(0.0, 1.0);
+        ui.painter().rect_filled(Rect::from_min_size(line.min, vec2(done, 5.0)), 2.5, theme::text());
+        ui.painter().circle_filled(pos2(x + done, line.center().y), 6.0, theme::text());
     }
-    ui.painter().text(pos2(x, y + 12.0), Align2::LEFT_TOP, fmt_time(pos as u32), theme::regular(13.0), theme::text_dim());
-    ui.painter().text(pos2(x + w, y + 12.0), Align2::RIGHT_TOP, fmt_time(total as u32), theme::regular(13.0), theme::text_dim());
-    y += 70.0;
-    // ⏮ ▶ ⏭, OK presses; the play button is where the ring starts.
+    ui.painter().text(pos2(x, y + 14.0), Align2::LEFT_TOP, fmt_time(pos as u32), theme::regular(13.0), theme::text_dim());
+    ui.painter().text(pos2(x + w, y + 14.0), Align2::RIGHT_TOP, fmt_time(total as u32), theme::regular(13.0), theme::text_dim());
+    y += 40.0 + 36.0 + 36.0;
+    // ♡ at the column's left edge, ⏮ ▶ ⏭ centered under the line, Play on at its right
+    // edge. The play button is where the ring starts.
     let playing = app.playing();
-    let play_c = pos2(x + 100.0, y);
-    if round_button(ui, play_c, 34.0, if playing { crate::tr!("tv-pause") } else { crate::tr!("tv-play") }, |ui, c, ink| widgets::play_pause_glyph(ui, c, 14.0, ink, playing)).clicked() {
+    let play_name = if playing { crate::tr!("tv-pause") } else { crate::tr!("tv-play") };
+    let play_c = pos2(x + w / 2.0, y);
+    if round_button(ui, play_c, 36.0, play_name, |ui, c, ink| widgets::play_pause_glyph(ui, c, 15.0, ink, playing)).clicked() {
         app.toggle();
     }
     if round_button(ui, play_c - vec2(84.0, 0.0), 26.0, crate::tr!("tv-previous"), |ui, c, ink| widgets::icon_at(ui, c, icon::SKIP_BACK, 20.0, ink)).clicked() {
@@ -738,35 +804,43 @@ fn playing(app: &mut App, ui: &mut Ui, now: f64) {
     if round_button(ui, play_c + vec2(84.0, 0.0), 26.0, crate::tr!("tv-next"), |ui, c, ink| widgets::icon_at(ui, c, icon::SKIP_FORWARD, 20.0, ink)).clicked() {
         app.next();
     }
+    let liked = app.heard_liked();
+    let accent = app.accent_color();
+    let like_name = if liked { crate::tr!("tv-liked") } else { crate::tr!("tv-like") };
+    if round_button(ui, pos2(x + 24.0, y), 24.0, like_name, |ui, c, ink| widgets::heart(ui, c, 19.0, if liked { 1.0 } else { 0.0 }, if liked { accent } else { ink }, accent)).clicked()
+        && let Some(a) = app.heard_like_action(!liked)
+    {
+        app.actions.push(a);
+    }
+    // Another of your devices playing: lit, with the cast icon, as on the phone's bar.
+    let away = app.connect.elsewhere();
+    let out_glyph = if away { icon::CAST } else { icon::MONITOR_SPEAKER };
+    if round_button(ui, pos2(x + w - 24.0, y), 24.0, crate::tr!("tv-play-on"), |ui, c, ink| widgets::icon_at(ui, c, out_glyph, 18.0, if away { accent } else { ink })).clicked() {
+        super::pages::play_on_opened(app, ui.ctx());
+        set_sub(ui.ctx(), Sub::PlayOn);
+    }
     // The play button is drawn first among them: a new Playing starts the ring there.
     {
         let ctx = ui.ctx().clone();
+        let play_id = ui.scope_id().with(("tv-round", play_name));
         let mut s = state(&ctx);
-        if let Some(i) = s.drawn.iter().position(|id| *id == ui.scope_id().with(("tv-round", if playing { crate::tr!("tv-pause") } else { crate::tr!("tv-play") }))) {
+        if let Some(i) = s.drawn.iter().position(|id| *id == play_id) {
             let id = s.drawn.remove(i);
             s.drawn.insert(0, id);
         }
         set_state(&ctx, s);
     }
-    y += 70.0;
-    // Like, Lyrics, Up next.
-    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, y - 23.0), vec2(w, 46.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    row.spacing_mut().item_spacing.x = 12.0;
-    let liked = app.heard_liked();
-    if big_button(&mut row, if liked { crate::tr!("tv-liked") } else { crate::tr!("tv-like") }, Some(icon::HEART), liked).clicked()
-        && let Some(a) = app.heard_like_action(!liked)
-    {
-        app.actions.push(a);
-    }
-    if big_button(&mut row, crate::tr!("tv-lyrics"), Some(icon::MIC_VOCAL), false).clicked() {
-        let mut s = state(ui.ctx());
-        s.sub = Sub::Lyrics;
-        set_state(ui.ctx(), s);
-    }
-    if big_button(&mut row, crate::tr!("tv-up-next"), Some(icon::LIST_MUSIC), false).clicked() {
-        let mut s = state(ui.ctx());
-        s.sub = Sub::UpNext;
-        set_state(ui.ctx(), s);
+    y += 36.0 + 24.0 + 23.0;
+    // Lyrics and Up next, centered under the controls.
+    let gap = 12.0;
+    let pills = [(crate::tr!("tv-lyrics"), icon::MIC_VOCAL, Sub::Lyrics), (crate::tr!("tv-up-next"), icon::LIST_MUSIC, Sub::UpNext)];
+    let total_w = pills.iter().map(|(l, g, _)| big_button_width(ui, l, Some(*g))).sum::<f32>() + gap;
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x + (w - total_w) / 2.0, y - 23.0), vec2(total_w + 4.0, 46.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    row.spacing_mut().item_spacing.x = gap;
+    for (label, glyph, sub) in pills {
+        if big_button(&mut row, label, Some(glyph), false).clicked() {
+            set_sub(ui.ctx(), sub);
+        }
     }
 }
 

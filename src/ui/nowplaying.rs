@@ -196,7 +196,7 @@ fn phone_header(app: &mut App, ui: &mut Ui, header: Rect, tabs: Rect, heard: &cr
 
 /// A full-bleed cover behind the lyrics-only layout (reCover): it's there for the panel.
 #[derive(Clone, Copy)]
-struct BehindPanel {
+pub(super) struct BehindPanel {
     /// On a wide window it fills the height on the left, the panel beside it; else the whole window.
     beside: bool,
     /// How much of it shows: it leaves with the panel, for the cover on its own in the middle.
@@ -216,7 +216,7 @@ fn behind_panel(app: &App, ctx: &egui::Context, area: Rect, now: f64) -> Option<
 }
 
 /// Now playing's background laid out over `rect`, drawn only inside `clip`.
-fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind: Option<BehindPanel>) {
+pub(super) fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind: Option<BehindPanel>) {
     use crate::preset::BgMode;
     let look = app.look();
     let b = &look.background;

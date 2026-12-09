@@ -7,7 +7,8 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 ### Android TV and Google TV
 - The app runs on TVs: it's on the TV's home screen with its own banner, and works with the remote.
 - A layout of its own, made for the remote: a menu down the left (Home, Search, Library, Playing, Settings) and one screen at a time of big tiles in rows. Up and down move between rows, left and right along one, and Left from a screen's edge goes back to the menu. Coming back to a screen puts the ring where it was.
-- Playing fills the screen: the cover, the song, the time and big previous, play and next buttons, then Like, Lyrics and Up next, each on a screen of its own. Elsewhere, a strip along the bottom shows what's playing, and OK on it opens Playing.
+- Playing fills the screen, over your theme's now-playing background: the cover, the song and the time, with Like, previous, play, next and Play on in one row under it, and Lyrics and Up next below. Lyrics, Up next and Play on each open a screen of their own, with the cover and song still beside them. Elsewhere, a strip along the bottom shows what's playing, and OK on it opens Playing.
+- Play on works from the TV as on a phone: move what plays to the TV, to your other devices or to a speaker, and while another of your devices plays, the TV's buttons control it.
 - Albums, playlists and artists open as one big page each, with Play and Shuffle and their songs one per row.
 - Settings shows its categories down the left and the one the ring is on beside them.
 - A new banner on the TV's home screen: the smiley and "Music" in one red badge, sharp at 4K and kept clear of the rounded corners launchers draw (Google TV's and Nimbus's).
