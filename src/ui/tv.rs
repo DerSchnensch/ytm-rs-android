@@ -55,6 +55,9 @@ struct State {
     drawn: Vec<Id>,
     /// The menu's item for the screen shown, where Left from the screen's edge goes.
     menu_on: Option<Id>,
+    /// Last frame's scrolled page: where its content began on screen, and its view.
+    page_top: f32,
+    page_view: Option<Rect>,
 }
 
 fn state_id() -> Id {
@@ -298,7 +301,18 @@ fn open(app: &mut App, ctx: &egui::Context, target: Screen) {
 /// Home, Search, Library and the pages opened from them: rows, scrolled up and down.
 fn scrolled(app: &mut App, ui: &mut Ui, shown: Screen, now: f64) {
     let mut acts = Vec::new();
-    let out = egui::ScrollArea::vertical()
+    // The ring on something in the page's top half: the page all the way up, so its
+    // head (a playlist's cover and name, Home's first row's title) isn't cut off.
+    let ctx = ui.ctx().clone();
+    let s = state(&ctx);
+    let near_top = ctx.memory(|m| m.focused()).and_then(|f| ctx.read_response(f)).is_some_and(|r| {
+        s.page_view.is_some_and(|v| v.contains(r.rect.center()) && r.rect.top() - s.page_top < v.height() * 0.5)
+    });
+    let mut area = egui::ScrollArea::vertical();
+    if near_top {
+        area = area.vertical_scroll_offset(0.0);
+    }
+    let out = area
         .id_salt(("tv-scroll", &app.page, shown == Screen::Search))
         .auto_shrink(false)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -318,6 +332,10 @@ fn scrolled(app: &mut App, ui: &mut Ui, shown: Screen, now: f64) {
             ui.add_space(40.0);
         });
     app.actions.extend(acts);
+    let mut s = state(&ctx);
+    s.page_top = out.inner_rect.top() - out.state.clamped_offset().y;
+    s.page_view = Some(out.inner_rect);
+    set_state(&ctx, s);
     // Home goes on as it's scrolled down: the next shelves once near the end.
     if shown == Screen::Home {
         let remaining = out.content_size.y - (out.state.clamped_offset().y + out.inner_rect.height());
