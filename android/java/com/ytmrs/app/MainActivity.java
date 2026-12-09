@@ -24,6 +24,8 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instance = this;
+        widgetPressed(getIntent());
+        PlayerWidget.refresh(this);
         applyRefreshRate();
         applyStatusBar();
         watchInsets();
@@ -528,9 +530,25 @@ public class MainActivity extends NativeActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        widgetPressed(intent);
+    }
+
+    /** A home-screen widget button pressed while the app was closed: pressed now. */
+    private void widgetPressed(Intent intent) {
+        String what = intent == null ? null : intent.getStringExtra("widget");
+        if (what != null) {
+            intent.removeExtra("widget");
+            MediaBridge.push(what);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (instance == this) {
             instance = null;
+            PlayerWidget.refresh(this);
         }
         stopService(new Intent(this, PlaybackService.class));
         super.onDestroy();

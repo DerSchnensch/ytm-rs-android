@@ -201,6 +201,10 @@ final class MediaBridge {
                         .build());
                 PlaybackService.refresh();
                 FloatingPlayer.refresh();
+                Context a = app;
+                if (a != null) {
+                    PlayerWidget.refresh(a);
+                }
             }
         });
     }

@@ -2,6 +2,15 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.2.2] - 2026-12-09
+
+### Home-screen widget
+- A Now playing widget for your home screen: long-press the home screen, tap Widgets, and find YT Music.
+- It shows the song, the artist and the cover, with previous, play/pause and next, on a card tinted with the cover's color.
+- It fits its size: two cells wide it shows the song over the buttons, four wide adds the cover, and taller gives the cover more room.
+- Tap the song to open the app. While the app is closed the widget keeps the last song, and its buttons open the app.
+- It only redraws when the song or play/pause changes, so it costs no battery in between.
+
 ## [1.2.1] - 2026-12-09
 
 ### Visualizer

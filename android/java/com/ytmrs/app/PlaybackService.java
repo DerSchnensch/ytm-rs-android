@@ -119,7 +119,10 @@ public class PlaybackService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // Swiped away from recents: the app is closed, so is the music.
+        // Swiped away from recents: the app is closed, so is the music. The widget shows
+        // that first: its buttons open the app again.
+        MainActivity.instance = null;
+        PlayerWidget.refresh(this);
         stopSelf();
         android.os.Process.killProcess(android.os.Process.myPid());
     }
