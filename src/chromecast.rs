@@ -79,7 +79,7 @@ const RECHECK: Duration = Duration::from_secs(60);
 static BROWSING: AtomicBool = AtomicBool::new(false);
 /// Settings › Find speakers on your network, as for AirPlay.
 static ALLOWED: AtomicBool = AtomicBool::new(false);
-static DAEMON: Mutex<Option<mdns_sd::ServiceDaemon>> = Mutex::new(None);
+static DAEMON: Mutex<Option<crate::lan::Stopper>> = Mutex::new(None);
 
 /// A lock that a thread which panicked holding it doesn't make unusable.
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -91,7 +91,7 @@ pub fn set_allowed(on: bool) {
     ALLOWED.store(on, Ordering::Relaxed);
     if !on {
         if let Some(d) = lock(&DAEMON).take() {
-            let _ = d.shutdown();
+            d.stop();
         }
         lock(&SPEAKERS).clear();
         lock(&CHECKED).clear();
@@ -105,43 +105,33 @@ pub fn discover() {
         return;
     }
     let spawned = std::thread::Builder::new().name("cast-mdns".into()).spawn(|| {
-        let daemon = match mdns_sd::ServiceDaemon::new() {
-            Ok(d) => d,
+        let mut browser = match crate::lan::Browser::new(SERVICE) {
+            Ok(b) => b,
             Err(e) => {
-                log::warn!("cast: can't look for speakers: {e}");
+                log::warn!("cast: can't look for speakers: {e:#}");
                 BROWSING.store(false, Ordering::Relaxed);
                 return;
             }
         };
         {
             let mut slot = lock(&DAEMON);
-            // Turned off while it started: `set_allowed` had no daemon to stop, and the
+            // Turned off while it started: `set_allowed` had nothing to stop, and the
             // next turn on starts afresh.
             if !ALLOWED.load(Ordering::Relaxed) {
-                let _ = daemon.shutdown();
                 BROWSING.store(false, Ordering::Relaxed);
                 return;
             }
             // Turned off and on while it started: the later one already looks.
             if slot.is_some() {
-                let _ = daemon.shutdown();
                 return;
             }
-            *slot = Some(daemon.clone());
+            *slot = Some(browser.stopper());
         }
-        let events = match daemon.browse(SERVICE) {
-            Ok(r) => r,
-            Err(e) => {
-                log::warn!("cast: can't look for speakers: {e}");
-                return;
-            }
-        };
-        while let Ok(event) = events.recv() {
+        while let Some(event) = browser.recv() {
             match event {
-                mdns_sd::ServiceEvent::ServiceResolved(s) => {
-                    let props = &s.txt_properties;
-                    let txt = |k| props.get_property_val_str(k);
-                    let Some(ip) = s.get_addresses_v4().into_iter().min() else { continue };
+                crate::lan::Seen::Resolved(s) => {
+                    let txt = |k| s.txt(k);
+                    let Some(ip) = s.v4() else { continue };
                     let Some(id) = txt("id").map(|id| id.replace('-', "").to_lowercase()) else { continue };
                     let name = txt("fn").unwrap_or("Chromecast").to_owned();
                     let sp = Speaker { id, name, addr: SocketAddr::new(IpAddr::V4(ip), s.port) };
@@ -160,15 +150,13 @@ pub fn discover() {
                     // Asked aside: a speaker slow to answer doesn't hold up the others.
                     let _ = std::thread::Builder::new().name("cast-check".into()).spawn(move || admit(fullname, sp, asked));
                 }
-                mdns_sd::ServiceEvent::ServiceRemoved(_, fullname) => {
+                crate::lan::Seen::Removed(fullname) => {
                     // In this order, so a check finishing meanwhile doesn't list it again.
                     lock(&CHECKED).remove(&fullname);
                     lock(&SPEAKERS).remove(&fullname);
                 }
-                _ => {}
             }
         }
-        let _ = daemon.shutdown();
     });
     if let Err(e) = spawned {
         log::warn!("cast: can't look for speakers: {e}");

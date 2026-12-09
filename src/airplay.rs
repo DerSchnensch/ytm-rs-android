@@ -65,14 +65,14 @@ static BROWSING: AtomicBool = AtomicBool::new(false);
 /// so Windows never asks to let the app through its firewall.
 static ALLOWED: AtomicBool = AtomicBool::new(false);
 /// The mDNS listener while it runs, to stop it with the setting.
-static DAEMON: Mutex<Option<mdns_sd::ServiceDaemon>> = Mutex::new(None);
+static DAEMON: Mutex<Option<crate::lan::Stopper>> = Mutex::new(None);
 
 /// Allows looking for speakers, or stops looking and forgets the ones found.
 pub fn set_allowed(on: bool) {
     ALLOWED.store(on, Ordering::Relaxed);
     if !on {
         if let Some(d) = DAEMON.lock().unwrap().take() {
-            let _ = d.shutdown();
+            d.stop();
         }
         SPEAKERS.lock().unwrap().clear();
         BROWSING.store(false, Ordering::Relaxed);
@@ -87,30 +87,22 @@ pub fn discover() {
         return;
     }
     let spawned = std::thread::Builder::new().name("airplay-mdns".into()).spawn(|| {
-        let daemon = match mdns_sd::ServiceDaemon::new() {
-            Ok(d) => d,
+        let mut browser = match crate::lan::Browser::new(SERVICE) {
+            Ok(b) => b,
             Err(e) => {
-                log::warn!("airplay: can't look for speakers: {e}");
+                log::warn!("airplay: can't look for speakers: {e:#}");
                 BROWSING.store(false, Ordering::Relaxed);
                 return;
             }
         };
-        *DAEMON.lock().unwrap() = Some(daemon.clone());
-        let events = match daemon.browse(SERVICE) {
-            Ok(r) => r,
-            Err(e) => {
-                log::warn!("airplay: can't look for speakers: {e}");
-                return;
-            }
-        };
-        while let Ok(event) = events.recv() {
+        *DAEMON.lock().unwrap() = Some(browser.stopper());
+        while let Some(event) = browser.recv() {
             match event {
-                mdns_sd::ServiceEvent::ServiceResolved(s) => {
+                crate::lan::Seen::Resolved(s) => {
                     let instance = mdns_sd::instance_name_unescaped(&s.fullname);
-                    let props = &s.txt_properties;
-                    let txt = |k| props.get_property_val_str(k);
+                    let txt = |k| s.txt(k);
                     let found = usable(txt("et"), txt("cn"), txt("pw"), txt("sf"))
-                        .then(|| s.get_addresses_v4().into_iter().min())
+                        .then(|| s.v4())
                         .flatten()
                         .map(|ip| Speaker {
                             id: device_id(&s.fullname),
@@ -138,14 +130,12 @@ pub fn discover() {
                         }
                     }
                 }
-                mdns_sd::ServiceEvent::ServiceRemoved(_, fullname) => {
+                crate::lan::Seen::Removed(fullname) => {
                     SPEAKERS.lock().unwrap().remove(&fullname);
                 }
-                _ => {}
             }
         }
-        // Already, if the setting went off; otherwise its socket closes here.
-        let _ = daemon.shutdown();
+        // Already stopped, if the setting went off; otherwise it stops here (dropped).
     });
     if let Err(e) = spawned {
         log::warn!("airplay: can't look for speakers: {e}");

@@ -307,12 +307,8 @@ async fn run(api: Arc<crate::ytmapi::Api>, me: Me, out: mpsc::UnboundedReceiver<
 async fn serve(account: Account, me: Me, mut out: mpsc::UnboundedReceiver<Out>, mut stop: tokio::sync::oneshot::Receiver<()>, events: &Events) -> Result<()> {
     let listener = TcpListener::bind((IpAddr::from([0, 0, 0, 0]), 0)).await.context("couldn't listen")?;
     let port = listener.local_addr()?.port();
-    let daemon = mdns_sd::ServiceDaemon::new().context("couldn't start mDNS")?;
-    let props = [("v", "1"), ("id", me.id.as_str()), ("acct", account.tag.as_str())];
-    let info = mdns_sd::ServiceInfo::new(SERVICE, &me.id, &format!("{}.local.", me.id), "", port, &props[..])?.enable_addr_auto();
-    let fullname = info.get_fullname().to_owned();
-    daemon.register(info).context("couldn't say so on the network")?;
-    let found = daemon.browse(SERVICE).context("couldn't look on the network")?;
+    let mut found = crate::lan::Browser::new(SERVICE)?;
+    found.advertise(&me.id, port, &[("v", "1"), ("id", me.id.as_str()), ("acct", account.tag.as_str())])?;
     log::info!("connect: on port {port}, as {}, account {}", me.id, &account.tag[..4]);
     let me = Arc::new(me);
     let (conn_tx, mut conn_rx) = mpsc::unbounded_channel::<Conn>();
@@ -328,23 +324,17 @@ async fn serve(account: Account, me: Me, mut out: mpsc::UnboundedReceiver<Out>, 
                 tokio::spawn(connection(Stream::Accepted(stream), me.clone(), account.clone(), conn_tx.clone(), serial));
             }
             event = found.recv_async() => {
-                let Ok(event) = event else { break Ok(()) };
-                let s = match event {
-                    mdns_sd::ServiceEvent::ServiceResolved(s) => s,
-                    mdns_sd::ServiceEvent::ServiceFound(_, name) => {
-                        log::info!("connect: saw {name}");
-                        continue;
-                    }
-                    _ => continue,
-                };
-                let txt = |k| s.txt_properties.get_property_val_str(k);
-                let (Some(id), Some(tag)) = (txt("id"), txt("acct")) else { continue };
-                log::info!("connect: found {id} at {:?}:{}, account {}{}", s.get_addresses_v4(), s.port, tag.get(..4).unwrap_or(tag), if tag == account.tag { "" } else { " (another account)" });
+                let Some(event) = event else { break Ok(()) };
+                let crate::lan::Seen::Resolved(s) = event else { continue };
+                let (Some(id), Some(tag)) = (s.txt("id"), s.txt("acct")) else { continue };
+                if id != me.id {
+                    log::info!("connect: found {id} at {:?}:{}{}", s.addrs, s.port, if tag == account.tag { "" } else { " (another account)" });
+                }
                 // Ours, someone else's, or one already talked to. The lower id dials.
                 if tag != account.tag || id == me.id || me.id.as_str() > id || peers.contains_key(id) || dialing.contains(id) {
                     continue;
                 }
-                let Some(ip) = s.get_addresses_v4().into_iter().min() else { continue };
+                let Some(ip) = s.v4() else { continue };
                 dialing.insert(id.to_owned());
                 serial += 1;
                 tokio::spawn(connection(Stream::Dial(SocketAddr::new(IpAddr::V4(ip), s.port), id.to_owned()), me.clone(), account.clone(), conn_tx.clone(), serial));
@@ -404,10 +394,7 @@ async fn serve(account: Account, me: Me, mut out: mpsc::UnboundedReceiver<Out>, 
         }
     };
     // Leaving: the others drop this device from their lists at once.
-    if let Ok(r) = daemon.unregister(&fullname) {
-        let _ = tokio::time::timeout(Duration::from_secs(1), r.recv_async()).await;
-    }
-    let _ = daemon.shutdown();
+    found.leave().await;
     result
 }
 

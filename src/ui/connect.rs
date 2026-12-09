@@ -145,18 +145,11 @@ fn kind() -> Kind {
     }
 }
 
-fn multicast(on: bool) {
-    #[cfg(target_os = "android")]
-    crate::android::multicast(on);
-    let _ = on;
-}
-
 pub fn tick(app: &mut App) {
     if !wanted(app) {
         release(app);
         if app.connect.conn.take().is_some() {
             app.connect.peers.clear();
-            multicast(false);
         }
         app.connect.off_until = None;
         app.connect.why_off = None;
@@ -170,7 +163,6 @@ pub fn tick(app: &mut App) {
         if app.connect.off_until.is_some_and(|t| Instant::now() < t) {
             return;
         }
-        multicast(true);
         app.connect.conn = Some(Connect::start(&app.backend, device_name(), kind()));
         app.connect.sent = None;
         app.connect.queue_sent = None;
@@ -255,7 +247,6 @@ fn on_event(app: &mut App, e: Event) {
             app.connect.conn = None;
             app.connect.peers.clear();
             app.connect.off_until = Some(Instant::now() + RETRY);
-            multicast(false);
         }
     }
 }
