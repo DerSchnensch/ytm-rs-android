@@ -718,7 +718,7 @@ fn set_sub(ctx: &egui::Context, sub: Sub) {
 
 /// The cover with the song under it, down the left of Lyrics, Up next and Play on. The
 /// room left beside it.
-fn side(ui: &mut Ui, t: &Track, area: Rect, heading: &str) -> Rect {
+fn side(ui: &mut Ui, t: &Track, area: Rect, heading: Option<&str>) -> Rect {
     let w = (area.width() * 0.34).min(area.height() - 110.0);
     let cover = Rect::from_min_size(pos2(area.left(), area.center().y - (w + 70.0) / 2.0), egui::Vec2::splat(w));
     widgets::soft_shadow(ui, cover, 12.0, 28.0, 0.5);
@@ -729,6 +729,7 @@ fn side(ui: &mut Ui, t: &Track, area: Rect, heading: &str) -> Rect {
     let by = widgets::galley_wrapped(ui, &artists(t), theme::regular(14.0), theme::text_dim(), w, 1);
     ui.painter().galley(pos2(cover.left(), cover.bottom() + 18.0 + th), by, theme::text_dim());
     let right = Rect::from_min_max(pos2(cover.right() + 44.0, area.top()), area.max);
+    let Some(heading) = heading else { return right };
     ui.painter().text(right.left_top(), Align2::LEFT_TOP, heading, theme::semibold(22.0), theme::text());
     right.with_min_y(right.top() + 44.0)
 }
@@ -741,7 +742,7 @@ fn playing(app: &mut App, ui: &mut Ui, now: f64) {
     let area = ui.max_rect().shrink2(vec2(10.0, 34.0));
     match sub {
         Sub::Lyrics => {
-            let right = side(ui, &t, area, crate::tr!("tv-lyrics"));
+            let right = side(ui, &t, area, Some(crate::tr!("tv-lyrics")));
             // Nothing to press here: Back returns to Playing.
             let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right));
             panel.set_clip_rect(right.expand2(vec2(0.0, 30.0)).intersect(ui.clip_rect()));
@@ -749,14 +750,15 @@ fn playing(app: &mut App, ui: &mut Ui, now: f64) {
             return;
         }
         Sub::UpNext => {
-            let right = side(ui, &t, area, crate::tr!("tv-up-next"));
+            // The queue has its own title.
+            let right = side(ui, &t, area, None);
             let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right));
             panel.set_clip_rect(right);
             super::shell::queue_drawer(app, &mut panel);
             return;
         }
         Sub::PlayOn => {
-            let right = side(ui, &t, area, crate::tr!("tv-play-on"));
+            let right = side(ui, &t, area, Some(crate::tr!("tv-play-on")));
             let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right));
             panel.set_clip_rect(right);
             let mut pick = None;

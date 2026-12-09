@@ -94,3 +94,4 @@ tv-top-songs = Top songs
 tv-fans-also-like = Fans also like
 tv-subscribers = { $count } subscribers
 tv-play-on = Play on
+tv-this-tv = This TV

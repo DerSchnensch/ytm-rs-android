@@ -4481,7 +4481,7 @@ pub(super) fn play_on_list(app: &mut App, ui: &mut Ui, pick: &mut Option<(crate:
     let since = play_on_since();
     // Speakers turn up as they answer, and connect a while after they're picked.
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-    super::nowplaying::menu_caption(ui, tr!("settings-this-computer"));
+    super::nowplaying::menu_caption(ui, if super::tv() { tr!("tv-this-tv") } else { tr!("settings-this-computer") });
     let speaker = Some(theme::icon::MONITOR_SPEAKER);
     // While another of your devices plays, none of this one's outputs is.
     let here = !app.connect.elsewhere();
@@ -4502,7 +4502,8 @@ pub(super) fn play_on_list(app: &mut App, ui: &mut Ui, pick: &mut Option<(crate:
     // Speakers need the network looked over, which Windows' firewall asks about:
     // only once it's asked for. The menu stays open for them to turn up. It's the
     // setting in Settings › Playback, so it stays on: its switch turns it off here too.
-    let hint = (!app.local_network).then(|| tr!("settings-local-network-hint"));
+    // Android asks nothing of the kind.
+    let hint = (!app.local_network && !cfg!(target_os = "android")).then(|| tr!("settings-local-network-hint"));
     if switch_row(ui, theme::icon::AIRPLAY, &mut app.local_network, tr!("settings-local-network"), hint).changed() {
         app.set_local_network();
         if app.local_network {
