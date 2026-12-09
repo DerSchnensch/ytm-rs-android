@@ -340,10 +340,10 @@ pub(super) fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: 
         } else if app.fullscreen {
             (rect, rect.bottom())
         } else {
-            // Phones: the backdrop reaches past the window into the navigation bar; the
+            // Android: the backdrop reaches past the window into the navigation bar; the
             // player bar sits above that, and the bars stand on it.
             let screen = ctx.content_rect();
-            let past = if super::phone::on() { (super::shell::bleed(screen).bottom() - screen.bottom()).max(0.0) } else { 0.0 };
+            let past = (super::shell::bleed(screen).bottom() - screen.bottom()).max(0.0);
             (rect, rect.bottom() - past - app.bar_height())
         };
         super::visualizer::paint(app, &ctx, &painter, area, bottom);

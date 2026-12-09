@@ -2,6 +2,11 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.3.3] - 2026-12-09
+
+### Fixed
+- Phone and tablet: the visualizer stands on top of the player bar, no longer running behind it.
+
 ## [1.3.2] - 2026-12-09
 
 ### Changed
