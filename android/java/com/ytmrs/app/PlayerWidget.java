@@ -28,8 +28,9 @@ import java.util.Map;
 
 /**
  * The Now playing widget on the home screen: the song, its cover and previous, play/pause
- * and next, on a card tinted with the cover's color. Three layouts for its size (narrow,
- * wide, tall); Android 12 and up picks between them itself as it's resized.
+ * and next, on a card tinted with the cover's color. Four layouts for its size (narrow,
+ * wide, tall, big); Android 12 and up picks between them itself as it's resized. Only
+ * the cover opens the app, as in the floating player, so a missed button doesn't.
  *
  * It's redrawn only when the song, the cover or play/pause changes (MediaBridge calls
  * {@link #refresh}), never on a timer. While the app is closed it shows the last song,
@@ -165,7 +166,7 @@ public class PlayerWidget extends AppWidgetProvider {
         }
         if (title.isEmpty()) {
             title = "Nothing playing";
-            artist = "Tap to open YT Music";
+            artist = "Tap the cover to open YT Music";
         }
         shown = MediaBridge.title + "\n" + MediaBridge.artist + "\n" + playing + "\n" + alive + "\n" + System.identityHashCode(MediaBridge.art);
         for (int id : ids) {
@@ -173,21 +174,20 @@ public class PlayerWidget extends AppWidgetProvider {
             if (Build.VERSION.SDK_INT >= 31) {
                 // Android picks the biggest that fits, again as the widget's resized.
                 Map<SizeF, RemoteViews> sizes = new HashMap<SizeF, RemoteViews>();
-                sizes.put(new SizeF(100f, 40f), views(app, "widget_player_small", false, title, artist, playing, alive));
-                sizes.put(new SizeF(220f, 40f), views(app, "widget_player_wide", true, title, artist, playing, alive));
-                sizes.put(new SizeF(220f, 120f), views(app, "widget_player_large", true, title, artist, playing, alive));
+                sizes.put(new SizeF(100f, 40f), views(app, "widget_player_small", title, artist, playing, alive));
+                sizes.put(new SizeF(220f, 40f), views(app, "widget_player_wide", title, artist, playing, alive));
+                sizes.put(new SizeF(220f, 120f), views(app, "widget_player_large", title, artist, playing, alive));
+                sizes.put(new SizeF(330f, 200f), views(app, "widget_player_xlarge", title, artist, playing, alive));
                 views = new RemoteViews(sizes);
             } else {
                 Bundle o = manager.getAppWidgetOptions(id);
                 int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250);
                 int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 60);
-                if (w < 220) {
-                    views = views(app, "widget_player_small", false, title, artist, playing, alive);
-                } else if (h >= 120) {
-                    views = views(app, "widget_player_large", true, title, artist, playing, alive);
-                } else {
-                    views = views(app, "widget_player_wide", true, title, artist, playing, alive);
-                }
+                String layout = w < 220 ? "widget_player_small"
+                        : w >= 330 && h >= 200 ? "widget_player_xlarge"
+                        : h >= 120 ? "widget_player_large"
+                        : "widget_player_wide";
+                views = views(app, layout, title, artist, playing, alive);
             }
             try {
                 manager.updateAppWidget(id, views);
@@ -197,23 +197,21 @@ public class PlayerWidget extends AppWidgetProvider {
         }
     }
 
-    private static RemoteViews views(Context app, String layout, boolean cover, String title, String artist, boolean playing, boolean alive) {
+    private static RemoteViews views(Context app, String layout, String title, String artist, boolean playing, boolean alive) {
         RemoteViews v = new RemoteViews(app.getPackageName(), res(app, layout, "layout"));
         v.setTextViewText(id(app, "widget_title"), title);
         v.setTextViewText(id(app, "widget_artist"), artist);
         v.setInt(id(app, "widget_bg"), "setColorFilter", tint);
-        if (cover) {
-            int c = id(app, "widget_cover");
-            if (rounded != null) {
-                v.setImageViewBitmap(c, rounded);
-            } else {
-                v.setImageViewResource(c, res(app, "ic_launcher", "mipmap"));
-            }
+        int c = id(app, "widget_cover");
+        if (rounded != null) {
+            v.setImageViewBitmap(c, rounded);
+        } else {
+            v.setImageViewResource(c, res(app, "ic_launcher", "mipmap"));
         }
         v.setImageViewBitmap(id(app, "widget_prev"), glyph(Glyph.PREV, Color.WHITE, 0));
         v.setImageViewBitmap(id(app, "widget_next"), glyph(Glyph.NEXT, Color.WHITE, 0));
         v.setImageViewBitmap(id(app, "widget_play"), glyph(playing ? Glyph.PAUSE : Glyph.PLAY, 0xFF121212, Color.WHITE));
-        v.setOnClickPendingIntent(id(app, "widget_root"), PendingIntent.getActivity(app, 10, open(app, null), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        v.setOnClickPendingIntent(c, PendingIntent.getActivity(app, 10, open(app, null), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         v.setOnClickPendingIntent(id(app, "widget_prev"), button(app, "prev", 11, alive));
         v.setOnClickPendingIntent(id(app, "widget_play"), button(app, "toggle", 12, alive));
         v.setOnClickPendingIntent(id(app, "widget_next"), button(app, "next", 13, alive));

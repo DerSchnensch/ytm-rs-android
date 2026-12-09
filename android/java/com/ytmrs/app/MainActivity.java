@@ -423,6 +423,44 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    /**
+     * Settings › App icon › Your own picture: a home-screen icon showing `png` that opens
+     * the app. Once it's there, a new picture changes it in place.
+     */
+    public void ytmPinIcon(final byte[] png) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+                    if (sm == null || !sm.isRequestPinShortcutSupported()) {
+                        android.widget.Toast.makeText(MainActivity.this, "Your home screen can't add icons from apps", android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length);
+                    Intent open = new Intent(MainActivity.this, MainActivity.class).setAction(Intent.ACTION_MAIN);
+                    android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(MainActivity.this, "own_icon")
+                            .setShortLabel("YT Music")
+                            .setIcon(android.graphics.drawable.Icon.createWithAdaptiveBitmap(bmp))
+                            .setIntent(open)
+                            .build();
+                    boolean pinned = false;
+                    for (android.content.pm.ShortcutInfo s : sm.getPinnedShortcuts()) {
+                        pinned |= s.getId().equals("own_icon");
+                    }
+                    if (pinned) {
+                        sm.updateShortcuts(java.util.Collections.singletonList(info));
+                        android.widget.Toast.makeText(MainActivity.this, "Changed your home-screen icon", android.widget.Toast.LENGTH_SHORT).show();
+                    } else {
+                        sm.requestPinShortcut(info, null);
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w("ytm-rs", "own icon: " + e);
+                    android.widget.Toast.makeText(MainActivity.this, "Couldn't add the icon", android.widget.Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+    }
+
     public boolean ytmStopOnClose() {
         return FloatingPlayer.stopOnClose(this);
     }

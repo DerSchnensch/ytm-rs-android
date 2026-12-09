@@ -2,6 +2,22 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.2.3] - 2026-12-09
+
+### On Windows too
+- Each release now has a Windows version of the app beside the APK: `ytm-rs-portable-<version>.zip`. Unzip it anywhere and run `ytm-rs.exe`.
+- It's the same app as on your phone, so your PC joins Your devices and settings sync when it's signed in to the same Google account.
+- It keeps its settings in a `data` folder beside it, apart from an installed ytm-rs, and updates itself from these releases.
+
+### Home-screen widget
+- Laid out better at every size: bigger text and buttons on larger widgets, and a fourth layout for big widgets on tablets.
+- Every size shows the cover now, the narrow one too.
+- Only the cover opens the app, as in the floating player, so a tap that misses a button doesn't.
+
+### App icons
+- Eight new icons in Settings › App icon: Neon, Sunset, Headphones, Cassette, Mono, Ocean, Heart and Pixel.
+- Your own picture: pick any picture, and the app asks your home screen to add an icon showing it. Pick another to change it. Android doesn't let apps change their app-drawer icon to a picture, so the drawer keeps the icon picked above.
+
 ## [1.2.2] - 2026-12-09
 
 ### Home-screen widget

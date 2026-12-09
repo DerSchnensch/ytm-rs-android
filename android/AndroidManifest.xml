@@ -167,6 +167,110 @@
             <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
         </activity-alias>
 
+        <activity-alias
+            android:name=".Icon_neon"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_neon"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".Icon_sunset"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_sunset"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".Icon_headphones"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_headphones"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".Icon_cassette"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_cassette"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".Icon_mono"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_mono"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".Icon_ocean"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_ocean"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".Icon_heart"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_heart"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".Icon_pixel"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_pixel"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
+
         <activity
             android:name=".LoginActivity"
             android:exported="false"

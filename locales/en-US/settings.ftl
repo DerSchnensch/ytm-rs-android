@@ -372,6 +372,17 @@ settings-app-icon-record = Record
 settings-app-icon-lit-line = Lit line
 settings-app-icon-duet = Duet
 settings-app-icon-warp = Warp
+settings-app-icon-neon = Neon
+settings-app-icon-sunset = Sunset
+settings-app-icon-headphones = Headphones
+settings-app-icon-cassette = Cassette
+settings-app-icon-mono = Mono
+settings-app-icon-ocean = Ocean
+settings-app-icon-heart = Heart
+settings-app-icon-pixel = Pixel
+settings-app-icon-own = Your own picture
+settings-app-icon-own-desc = Adds an icon with a picture of yours to your home screen, showing its middle. Pick another to change it. The app drawer keeps the icon picked above
+settings-app-icon-own-pick = Pick a picture
 
 ## Connections
 

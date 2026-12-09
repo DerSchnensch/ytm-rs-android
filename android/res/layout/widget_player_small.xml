@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Now playing widget, narrow (2 cells wide): the song over previous / play / next. -->
+<!-- Now playing widget, narrow (2 cells wide): cover and song over previous / play / next. Only the cover opens the app. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -15,62 +15,77 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:gravity="center"
-        android:padding="8dp">
+        android:padding="10dp">
         <LinearLayout
-            android:id="@+id/widget_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingLeft="6dp"
-            android:paddingRight="6dp"
-            android:orientation="vertical">
-            <TextView
-                android:id="@+id/widget_title"
-                android:layout_width="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <ImageView
+                android:id="@+id/widget_cover"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:adjustViewBounds="true"
+                android:scaleType="fitCenter"
+                android:src="@mipmap/ic_launcher"
+                android:contentDescription="Open YT Music" />
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:textColor="#FFFFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:text="Nothing playing" />
-            <TextView
-                android:id="@+id/widget_artist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:textColor="#B3FFFFFF"
-                android:textSize="13sp"
-                android:text="Tap to open YT Music" />
+                android:layout_weight="1"
+                android:layout_marginLeft="8dp"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/widget_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:text="Nothing playing" />
+                <TextView
+                    android:id="@+id/widget_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="12sp"
+                    android:text="Tap the cover to open YT Music" />
+            </LinearLayout>
         </LinearLayout>
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:gravity="center_vertical">
-        <ImageView
-            android:id="@+id/widget_prev"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
-            android:scaleType="fitCenter"
-            android:contentDescription="Previous" />
-        <ImageView
-            android:id="@+id/widget_play"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginLeft="4dp"
-            android:layout_marginRight="4dp"
-            android:padding="2dp"
-            android:scaleType="fitCenter"
-            android:contentDescription="Play or pause" />
-        <ImageView
-            android:id="@+id/widget_next"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
-            android:scaleType="fitCenter"
-            android:contentDescription="Next" />
+            <ImageView
+                android:id="@+id/widget_prev"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:contentDescription="Previous" />
+            <ImageView
+                android:id="@+id/widget_play"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginLeft="4dp"
+                android:layout_marginRight="4dp"
+                android:padding="2dp"
+                android:scaleType="fitCenter"
+                android:contentDescription="Play or pause" />
+            <ImageView
+                android:id="@+id/widget_next"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:contentDescription="Next" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

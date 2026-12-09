@@ -442,6 +442,18 @@ pub fn set_app_icon(id: &str, ids: &[&str]) {
     }
 }
 
+/// Settings › App icon › Your own picture: asks the launcher for a home-screen icon
+/// showing `png` (square) that opens the app.
+pub fn pin_icon(png: &[u8]) {
+    if let Err(e) = with_java(|env, activity| {
+        let bytes = env.byte_array_from_slice(png)?;
+        env.call_method(activity, "ytmPinIcon", "([B)V", &[JValue::Object(&bytes)])?;
+        Ok(())
+    }) {
+        log::warn!("couldn't add the home-screen icon: {e:#}");
+    }
+}
+
 /// Settings › Mini player › Stop music when closed, as the floating player keeps it.
 pub fn stop_on_close() -> bool {
     static CACHED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);

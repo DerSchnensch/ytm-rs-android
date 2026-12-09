@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Now playing widget, wide and short (4×1): cover, song, previous / play / next. -->
+<!-- Now playing widget, wide and short (4×1): cover, song, previous / play / next. Only the cover opens the app. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -23,12 +23,12 @@
             android:adjustViewBounds="true"
             android:scaleType="fitCenter"
             android:src="@mipmap/ic_launcher"
-            android:contentDescription="Cover" />
+            android:contentDescription="Open YT Music" />
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginLeft="10dp"
+            android:layout_marginLeft="12dp"
             android:layout_marginRight="4dp"
             android:orientation="vertical">
             <TextView
@@ -38,40 +38,41 @@
                 android:singleLine="true"
                 android:ellipsize="end"
                 android:textColor="#FFFFFFFF"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold"
                 android:text="Nothing playing" />
             <TextView
                 android:id="@+id/widget_artist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:singleLine="true"
                 android:ellipsize="end"
                 android:textColor="#B3FFFFFF"
                 android:textSize="13sp"
-                android:text="Tap to open YT Music" />
+                android:text="Tap the cover to open YT Music" />
         </LinearLayout>
         <ImageView
             android:id="@+id/widget_prev"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:padding="10dp"
             android:scaleType="fitCenter"
             android:contentDescription="Previous" />
         <ImageView
             android:id="@+id/widget_play"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginLeft="4dp"
-            android:layout_marginRight="4dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginLeft="5dp"
+            android:layout_marginRight="5dp"
             android:padding="2dp"
             android:scaleType="fitCenter"
             android:contentDescription="Play or pause" />
         <ImageView
             android:id="@+id/widget_next"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:padding="10dp"
             android:scaleType="fitCenter"
             android:contentDescription="Next" />
     </LinearLayout>

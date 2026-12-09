@@ -3807,6 +3807,22 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
         setting_row(ui, tr!("settings-preview"), Some(tr!("settings-preview-desc")), |ui| {
             icon_preview(ui, crate::appicon::get(app.app_icon));
         });
+        // Android can't make a picture the app's own icon: a home-screen one that opens it.
+        #[cfg(target_os = "android")]
+        {
+            divider(ui);
+            setting_row(ui, tr!("settings-app-icon-own"), Some(tr!("settings-app-icon-own-desc")), |ui| {
+                if pill(ui, tr!("settings-app-icon-own-pick"), None, false).clicked() {
+                    std::thread::spawn(|| {
+                        let Some(path) = crate::android::pick_file() else { return };
+                        match std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| crate::appicon::own_picture(&b)) {
+                            Ok(png) => crate::android::pin_icon(&png),
+                            Err(e) => log::warn!("own icon: {e:#}"),
+                        }
+                    });
+                }
+            });
+        }
     });
 }
 

@@ -38,10 +38,21 @@ pub static ALL: &[Variant] = &[
     variant!("duet", || crate::tr!("settings-app-icon-duet")),
     variant!("kawarp", || crate::tr!("settings-app-icon-warp")),
     variant!("fluent", || "Fluent"),
+    variant!("neon", || crate::tr!("settings-app-icon-neon")),
+    variant!("sunset", || crate::tr!("settings-app-icon-sunset")),
+    variant!("headphones", || crate::tr!("settings-app-icon-headphones")),
+    variant!("cassette", || crate::tr!("settings-app-icon-cassette")),
+    variant!("mono", || crate::tr!("settings-app-icon-mono")),
+    variant!("ocean", || crate::tr!("settings-app-icon-ocean")),
+    variant!("heart", || crate::tr!("settings-app-icon-heart")),
+    variant!("pixel", || crate::tr!("settings-app-icon-pixel")),
 ];
 
 /// Where the website serves the icons' badges (`site/badge`).
 const BADGE_BASE: &str = "https://grapedjuice.github.io/ytm-rs/badge/";
+/// The icons the website has; the others' badges are served from this port's repository.
+const ON_SITE: &[&str] = &[CLASSIC, "official", "smilering", "gear", "wave", "vinyl", "lyrics", "duet", "kawarp", "fluent"];
+const PORT_BADGE_BASE: &str = "https://raw.githubusercontent.com/DerSchnensch/ytm-rs-android/main/site/badge/";
 
 pub fn get(id: &str) -> &'static Variant {
     ALL.iter().find(|v| v.id == id).unwrap_or(&ALL[0])
@@ -53,12 +64,14 @@ impl Variant {
     }
 
     pub fn badge_url(&self) -> String {
-        format!("{BADGE_BASE}{}.png", self.id)
+        let base = if ON_SITE.contains(&self.id) { BADGE_BASE } else { PORT_BADGE_BASE };
+        format!("{base}{}.png", self.id)
     }
 
     /// The icon whose badge is at `url`.
     pub fn by_badge_url(url: &str) -> Option<&'static Self> {
-        ALL.iter().find(|v| url.strip_prefix(BADGE_BASE).and_then(|f| f.strip_suffix(".png")) == Some(v.id))
+        let file = url.strip_prefix(BADGE_BASE).or_else(|| url.strip_prefix(PORT_BADGE_BASE))?;
+        ALL.iter().find(|v| file.strip_suffix(".png") == Some(v.id))
     }
 
     /// The PNG of the smallest entry at least `size` px wide (else the largest).
@@ -93,6 +106,23 @@ impl Variant {
 }
 
 const ICON_CANVAS: u32 = 256;
+
+/// Side of a picture made into a home-screen icon (Android's adaptive icons are 108 dp,
+/// 4× that for the sharpest screens).
+const OWN_PX: u32 = 432;
+
+/// Settings › App icon › Your own picture: its middle square, as a PNG `OWN_PX` across.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn own_picture(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let img = image::load_from_memory(bytes)?.into_rgba8();
+    let side = img.width().min(img.height());
+    anyhow::ensure!(side > 0, "the picture is empty");
+    let square = image::imageops::crop_imm(&img, (img.width() - side) / 2, (img.height() - side) / 2, side, side).to_image();
+    let icon = image::imageops::resize(&square, OWN_PX, OWN_PX, image::imageops::FilterType::Lanczos3);
+    let mut png = Vec::new();
+    icon.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+    Ok(png)
+}
 /// Apple's icon grid puts the body at about 80% of the canvas (824 of 1024 px); the other icons
 /// are full-bleed squares, so they shrink to this.
 const DOCK_BODY: u32 = 208;
@@ -761,6 +791,17 @@ mod tests {
                 img.save(res.join(format!("mipmap-{dir}/ic_launcher_{}.png", v.id))).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn own_picture_is_its_middle_square() {
+        let img = image::RgbaImage::from_fn(300, 100, |x, _| if (100..200).contains(&x) { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
+        let mut bytes = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        let out = image::load_from_memory(&own_picture(&bytes).unwrap()).unwrap().into_rgba8();
+        assert_eq!(out.dimensions(), (OWN_PX, OWN_PX));
+        assert!(out.pixels().all(|p| p[0] > 200 && p[2] < 60));
+        assert!(own_picture(b"no picture").is_err());
     }
 
     #[test]

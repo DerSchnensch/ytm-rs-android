@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Now playing widget, 4×2 and up: a big cover, the song and its buttons beside it. -->
+<!-- Now playing widget, 4×2: the cover, and beside it the song over bigger buttons. Only the cover opens the app. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -23,14 +23,14 @@
             android:adjustViewBounds="true"
             android:scaleType="fitCenter"
             android:src="@mipmap/ic_launcher"
-            android:contentDescription="Cover" />
+            android:contentDescription="Open YT Music" />
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:layout_marginLeft="14dp"
+            android:layout_marginLeft="16dp"
             android:orientation="vertical"
-            android:gravity="center_vertical">
+            android:gravity="center">
             <TextView
                 android:id="@+id/widget_title"
                 android:layout_width="match_parent"
@@ -38,47 +38,48 @@
                 android:singleLine="true"
                 android:ellipsize="end"
                 android:textColor="#FFFFFFFF"
-                android:textSize="15sp"
+                android:textSize="20sp"
                 android:textStyle="bold"
                 android:text="Nothing playing" />
             <TextView
                 android:id="@+id/widget_artist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:singleLine="true"
                 android:ellipsize="end"
                 android:textColor="#B3FFFFFF"
-                android:textSize="13sp"
-                android:text="Tap to open YT Music" />
+                android:textSize="15sp"
+                android:text="Tap the cover to open YT Music" />
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="14dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
-            <ImageView
-                android:id="@+id/widget_prev"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:padding="9dp"
-                android:scaleType="fitCenter"
-                android:contentDescription="Previous" />
-            <ImageView
-                android:id="@+id/widget_play"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_marginLeft="4dp"
-                android:layout_marginRight="4dp"
-                android:padding="2dp"
-                android:scaleType="fitCenter"
-                android:contentDescription="Play or pause" />
-            <ImageView
-                android:id="@+id/widget_next"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:padding="9dp"
-                android:scaleType="fitCenter"
-                android:contentDescription="Next" />
+                <ImageView
+                    android:id="@+id/widget_prev"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:padding="12dp"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Previous" />
+                <ImageView
+                    android:id="@+id/widget_play"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_marginLeft="6dp"
+                    android:layout_marginRight="6dp"
+                    android:padding="2dp"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Play or pause" />
+                <ImageView
+                    android:id="@+id/widget_next"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:padding="12dp"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Next" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
