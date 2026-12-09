@@ -7,7 +7,8 @@
 //! by name); the sign-in's answer is asked for the same way.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub mod hint;
 pub mod media;
@@ -17,11 +18,14 @@ use android_activity::AndroidApp;
 use jni::objects::{JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 
-static APP: OnceLock<AndroidApp> = OnceLock::new();
+/// The activity the app runs in: the newest, if Android started it again in this process.
+static APP: RwLock<Option<AndroidApp>> = RwLock::new(None);
+/// The app runs (`android_main` hasn't returned).
+static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The activity, for eframe's window.
 pub fn app() -> Option<AndroidApp> {
-    APP.get().cloned()
+    APP.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 #[unsafe(no_mangle)]
@@ -29,11 +33,18 @@ pub fn android_main(app: AndroidApp) {
     std::panic::set_hook(Box::new(|info| {
         log::error!("panic: {info}\n{}", std::backtrace::Backtrace::force_capture());
     }));
+    // A second copy of the activity while the app runs (MainActivity closes it and brings
+    // the first forward): the app isn't started twice in one process.
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        log::warn!("a second copy of the app opened: the running one stays");
+        return;
+    }
     init(&app);
-    let _ = APP.set(app);
+    *APP.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(app);
     if let Err(e) = crate::main() {
         log::error!("app ended with an error: {e}");
     }
+    RUNNING.store(false, Ordering::SeqCst);
 }
 
 /// Where things go, set before anything reads them. Nothing else runs yet.
@@ -89,7 +100,7 @@ fn ca_bundle(cache: &Path) -> Option<PathBuf> {
 pub(crate) fn with_java<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> anyhow::Result<R> {
     // The activity itself: ndk-context's context is the Application, which has none of
     // MainActivity's methods (and can't open screens).
-    let app = APP.get().ok_or_else(|| anyhow::anyhow!("the app isn't up yet"))?;
+    let app = app().ok_or_else(|| anyhow::anyhow!("the app isn't up yet"))?;
     // SAFETY: the VM and the activity (a global reference) live as long as the process.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
     let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };

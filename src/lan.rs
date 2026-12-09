@@ -178,6 +178,50 @@ impl Drop for Browser {
     }
 }
 
+/// This device's address on the home network (the one its default route leaves from).
+/// Nothing is sent: connecting a UDP socket only picks the route.
+pub fn local_v4() -> Option<Ipv4Addr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    match s.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
+        _ => None,
+    }
+}
+
+/// The addresses on this device's /24 that accept a connection on `port`, asked all at
+/// once (under a second). For routers that keep mDNS from Wi-Fi devices: there, asking
+/// each address directly is the only way to find anything. Only when asked for (the app
+/// starting, Play on opening), never on a timer.
+pub async fn sweep_async(port: u16) -> Vec<Ipv4Addr> {
+    let Some(me) = local_v4() else { return Vec::new() };
+    let [a, b, c, own] = me.octets();
+    let mut set = tokio::task::JoinSet::new();
+    for host in (1..=254u8).filter(|&h| h != own) {
+        let ip = Ipv4Addr::new(a, b, c, host);
+        set.spawn(async move {
+            let open = tokio::time::timeout(std::time::Duration::from_millis(800), tokio::net::TcpStream::connect((ip, port))).await;
+            matches!(open, Ok(Ok(_))).then_some(ip)
+        });
+    }
+    let mut found = Vec::new();
+    while let Some(r) = set.join_next().await {
+        if let Ok(Some(ip)) = r {
+            found.push(ip);
+        }
+    }
+    found.sort();
+    found
+}
+
+/// `sweep_async`, from a thread of its own.
+pub fn sweep(port: u16) -> Vec<Ipv4Addr> {
+    match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(rt) => rt.block_on(sweep_async(port)),
+        Err(_) => Vec::new(),
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 fn from_mdns(event: mdns_sd::ServiceEvent) -> Option<Seen> {
     match event {

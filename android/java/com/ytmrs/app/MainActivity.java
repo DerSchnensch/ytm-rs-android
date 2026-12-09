@@ -23,6 +23,19 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        MainActivity running = instance;
+        if (running != null && running != this && !running.isFinishing() && !running.isDestroyed()) {
+            // A second copy (another task opened it): the app already runs, so that one
+            // comes to the front and this one closes; the native side doesn't start twice.
+            duplicate = true;
+            try {
+                ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).moveTaskToFront(running.getTaskId(), 0);
+            } catch (Exception e) {
+                android.util.Log.w("ytm-rs", "couldn't bring the app forward: " + e);
+            }
+            finish();
+            return;
+        }
         instance = this;
         widgetPressed(getIntent());
         PlayerWidget.refresh(this);
@@ -598,8 +611,15 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    /** A second copy that closed itself at once (see onCreate). */
+    private boolean duplicate;
+
     @Override
     protected void onDestroy() {
+        if (duplicate) {
+            super.onDestroy();
+            return;
+        }
         if (instance == this) {
             instance = null;
             PlayerWidget.refresh(this);

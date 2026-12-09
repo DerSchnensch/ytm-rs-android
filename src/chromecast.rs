@@ -164,6 +164,60 @@ pub fn discover() {
     }
 }
 
+/// When `sweep` last asked around.
+static SWEPT: Mutex<Option<Instant>> = Mutex::new(None);
+/// Full names of speakers a sweep found (not mDNS): "<ip>.sweep._googlecast._tcp.local.".
+const SWEPT_SUFFIX: &str = ".sweep._googlecast._tcp.local.";
+
+/// Also asks every address on the home network for a Cast receiver directly, at most
+/// every 20 s: routers that keep mDNS from Wi-Fi devices hide speakers from `discover`.
+pub fn sweep() {
+    if !ALLOWED.load(Ordering::Relaxed) {
+        return;
+    }
+    {
+        let mut last = lock(&SWEPT);
+        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let _ = std::thread::Builder::new().name("cast-sweep".into()).spawn(|| {
+        let found = crate::lan::sweep(8009);
+        // Ones found before that no longer answer go.
+        lock(&SPEAKERS).retain(|name, sp| !name.ends_with(SWEPT_SUFFIX) || matches!(sp.addr.ip(), IpAddr::V4(ip) if found.contains(&ip)));
+        for ip in found {
+            if lock(&SPEAKERS).values().any(|s| s.addr.ip() == IpAddr::V4(ip)) {
+                continue;
+            }
+            let (id, name) = eureka(ip).unwrap_or_else(|| (format!("cast-{ip}"), format!("Chromecast ({ip})")));
+            let sp = Speaker { id, name, addr: SocketAddr::new(IpAddr::V4(ip), 8009) };
+            let fullname = format!("{ip}{SWEPT_SUFFIX}");
+            let asked = Instant::now();
+            lock(&CHECKED).insert(fullname.clone(), (sp.clone(), asked));
+            admit(fullname, sp, asked);
+        }
+    });
+}
+
+/// A Cast device's id (as its mDNS record gives it) and name, from its setup page.
+fn eureka(ip: std::net::Ipv4Addr) -> Option<(String, String)> {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect_timeout(&SocketAddr::new(IpAddr::V4(ip), 8008), Duration::from_secs(2)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
+    write!(s, "GET /setup/eureka_info?params=name,device_info HTTP/1.0
+Host: {ip}:8008
+
+").ok()?;
+    let mut raw = Vec::new();
+    let _ = s.read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw);
+    let json: serde_json::Value = serde_json::from_str(text.get(text.find('{')?..=text.rfind('}')?)?).ok()?;
+    let name = json["name"].as_str()?.to_owned();
+    let id = json["device_info"]["ssdp_udn"].as_str().map_or_else(|| format!("cast-{ip}"), |u| u.replace('-', "").to_lowercase());
+    Some((id, name))
+}
+
 /// Lists `sp` if it would play: a speaker in a stereo pair (or one that can't play audio
 /// it's sent) says the media player isn't available, and only its pair can be played on.
 fn admit(fullname: String, sp: Speaker, asked: Instant) {

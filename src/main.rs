@@ -398,6 +398,12 @@ fn hwnd(_: &eframe::CreationContext) -> Option<*mut std::ffi::c_void> {
 /// Log to stderr in debug builds; release builds have no console, so log to a file
 /// next to the settings (overwritten each launch).
 fn init_logging() {
+    // Once a process: Android can start the app again in the one it ran in.
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(init_logging_once);
+}
+
+fn init_logging_once() {
     let mut builder = env_logger::Builder::from_env(
         // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,ytm_rs=debug cargo build.
         env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,ytm_rs=info")),

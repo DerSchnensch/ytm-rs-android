@@ -188,6 +188,7 @@ pub fn set_allowed(on: bool) {
 pub fn discover() {
     airplay::discover();
     chromecast::discover();
+    chromecast::sweep();
 }
 
 /// The speakers on the network, by name: each device once, however many ways it's found.

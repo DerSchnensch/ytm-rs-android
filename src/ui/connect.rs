@@ -145,6 +145,13 @@ fn kind() -> Kind {
     }
 }
 
+/// Play on opened: look for your other devices directly too (see `Connect::sweep`).
+pub fn sweep(app: &App) {
+    if let Some(c) = &app.connect.conn {
+        c.sweep();
+    }
+}
+
 pub fn tick(app: &mut App) {
     if !wanted(app) {
         release(app);
