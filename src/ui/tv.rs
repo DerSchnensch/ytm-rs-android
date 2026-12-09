@@ -16,7 +16,7 @@ use crate::model::{Card, ShelfKind, Target, Thumb, Track};
 use crate::theme::{self, icon};
 
 /// The rail's width, in points (a 1080p TV is about 960×540 of them).
-const RAIL_W: f32 = 196.0;
+pub(super) const RAIL_W: f32 = 196.0;
 /// A tile's cover.
 const TILE: f32 = 132.0;
 /// The strip along the bottom showing what plays.

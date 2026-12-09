@@ -300,7 +300,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
             let sub = if available.is_some() {
                 crate::tr!("window-notes-status", version = crate::update::current_version(), step = crate::update::package_step())
             } else if ready {
-                crate::tr!("window-installed-when-closed", version = d.version.as_str())
+                if cfg!(target_os = "android") { crate::tr!("window-install-now", version = d.version.as_str()) } else { crate::tr!("window-installed-when-closed", version = d.version.as_str()) }
             } else if d.version == crate::update::current_version() {
                 crate::tr!("window-current-version").to_owned()
             } else {
@@ -340,7 +340,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
                 } else if available.is_some() {
                     close = widgets::pill(ui, crate::tr!("ui-close"), None, true).clicked();
                 } else if ready {
-                    restart = widgets::pill(ui, crate::tr!("settings-restart-to-update"), None, true).clicked();
+                    restart = widgets::pill(ui, if cfg!(target_os = "android") { crate::tr!("settings-install-update") } else { crate::tr!("settings-restart-to-update") }, None, true).clicked();
                     close = widgets::pill(ui, crate::tr!("window-later"), None, false).clicked();
                 } else {
                     close = widgets::pill(ui, crate::tr!("ui-close"), None, true).clicked();

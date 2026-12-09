@@ -333,8 +333,16 @@ pub(super) fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: 
     }
     if app.visualizer && app.playing() && app.shown_video().is_none() {
         // On the content's bottom edge: the player bar covers the backdrop below it.
-        let bottom = if app.fullscreen { rect.bottom() } else { rect.bottom() - app.bar_height() };
-        super::visualizer::paint(app, &ctx, &painter, rect, bottom);
+        // A TV has no player bar (Now playing is a screen of its own) and the menu down its
+        // left: there the bars stand beside the menu, on the screen's bottom.
+        let (area, bottom) = if super::tv() {
+            (rect.with_min_x(rect.left() + super::tv::RAIL_W), rect.bottom())
+        } else if app.fullscreen {
+            (rect, rect.bottom())
+        } else {
+            (rect, rect.bottom() - app.bar_height())
+        };
+        super::visualizer::paint(app, &ctx, &painter, area, bottom);
         if cfg!(target_os = "android") {
             // Android: at the screen's full rate (120 Hz), the bars gliding between
             // measurements, as the rest of the app moves.

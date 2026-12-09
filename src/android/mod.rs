@@ -130,6 +130,16 @@ pub fn open_url(url: &str) -> std::io::Result<()> {
     .map_err(std::io::Error::other)
 }
 
+/// Hand a downloaded update's APK to the system's installer, which asks to install it
+/// over this copy (the first time, after letting ytm-rs install apps).
+pub fn install_apk(path: &std::path::Path) -> anyhow::Result<()> {
+    with_java(|env, activity| {
+        let path = env.new_string(path.to_string_lossy())?;
+        env.call_method(activity, "ytmInstallApk", "(Ljava/lang/String;)V", &[JValue::Object(&path)])?;
+        Ok(())
+    })
+}
+
 /// Forget the sign-in page's cookies (signing out).
 pub fn clear_web_cookies() {
     if let Err(e) = with_java(|env, activity| {

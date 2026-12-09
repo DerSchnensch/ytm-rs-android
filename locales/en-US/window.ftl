@@ -45,6 +45,7 @@ window-dismiss = Dismiss
 window-all-notes = See all notes
 window-got-it = Got it
 window-installed-when-closed = Version { $version } is ready. It installs when you close the app.
+window-install-now = Version { $version } is downloaded. Install it now?
 window-notes-status = You’re on { $version }. { $step }
 window-package-instructions = Download the new package and install it with sudo pacman -U.
 window-package-download = Download the new .deb and open it to install it over this one.

@@ -2802,7 +2802,9 @@ impl eframe::App for App {
         // A downloaded update installs as the app closes (and relaunches it when the
         // user asked to restart).
         let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
+        // (Android installs only when asked: Install update.)
         if let Some(u) = &self.updater
+            && !cfg!(target_os = "android")
             && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))
         {
             u.install(self.restart_for_update || self.restart_app);

@@ -737,7 +737,8 @@ impl Updater {
             return Ok(State::UpToDate);
         };
         let url = asset["browser_download_url"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no URL"))?;
-        if packaged() {
+        // Android downloads the APK itself (below) and hands it to the system's installer.
+        if packaged() && !cfg!(target_os = "android") {
             log::info!("update: {version} is out");
             return Ok(State::Available { version, url: url.to_owned() });
         }
@@ -791,7 +792,10 @@ impl Updater {
             }
         }
         let unpacked = self.dir.join(format!("ytm-rs-{version}"));
-        let ready = if cfg!(target_os = "macos") && !portable {
+        let ready = if cfg!(target_os = "android") {
+            // The APK as it is: the system's installer takes it.
+            path
+        } else if cfg!(target_os = "macos") && !portable {
             open_dmg(&path, &unpacked)?
         } else if appimage_file().is_some() {
             // The AppImage is the whole app, nothing to unpack.
@@ -809,12 +813,24 @@ impl Updater {
     /// (if `relaunch`) start the updated app.
     pub fn install(&self, relaunch: bool) {
         let State::Ready { installer, .. } = self.state() else { return };
-        // An AppImage's binary is in its image, gone once it exits: the image file is
-        // what's replaced and started again.
-        let exe = appimage_file().unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
-        if !self.apply(&installer, &exe, relaunch) && relaunch {
-            // Nothing changed: start this version again.
-            start_after_exit(&exe);
+        // Android: the system's installer asks to install the APK over this copy, and
+        // starts it again after. Nothing waits for this one to close.
+        #[cfg(target_os = "android")]
+        {
+            let _ = relaunch;
+            if let Err(e) = crate::android::install_apk(&installer) {
+                log::warn!("update: couldn't open the installer: {e:#}");
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            // An AppImage's binary is in its image, gone once it exits: the image file is
+            // what's replaced and started again.
+            let exe = appimage_file().unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
+            if !self.apply(&installer, &exe, relaunch) && relaunch {
+                // Nothing changed: start this version again.
+                start_after_exit(&exe);
+            }
         }
     }
 

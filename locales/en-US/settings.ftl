@@ -609,6 +609,7 @@ settings-nightly = Nightly
 settings-stable = Stable
 settings-status = Status
 settings-restart-to-update = Restart to update
+settings-install-update = Install update
 settings-download = Download
 settings-check-now = Check now
 settings-another-copy = Another copy

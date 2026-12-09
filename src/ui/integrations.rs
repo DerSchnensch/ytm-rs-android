@@ -416,6 +416,13 @@ impl App {
 
     /// Close the app so the downloaded update installs, then relaunch it.
     pub(super) fn restart_to_update(&mut self, ctx: &egui::Context) {
+        // Android: the system's installer takes over, and starts the new version itself.
+        if cfg!(target_os = "android") {
+            if let Some(u) = &self.updater {
+                u.install(false);
+            }
+            return;
+        }
         self.restart_for_update = true;
         self.quit(ctx);
     }

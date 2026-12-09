@@ -240,6 +240,90 @@ public class MainActivity extends NativeActivity {
     // file picked is copied into the app's cache, and its path is asked for until there is
     // one ("" when nothing was picked).
 
+    // Updates: the APK the app downloaded goes to the system's installer through a
+    // session (no browser, no file in Downloads), which asks to install it over this copy.
+
+    private static final String INSTALLED = "com.ytmrs.app.UPDATE_INSTALLED";
+    private static boolean installReceiver;
+
+    public void ytmInstallApk(final String path) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                // Not allowed to install apps yet: the switch for it, then Install again.
+                if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        android.util.Log.w("ytm-rs", "no install-apps setting", e);
+                    }
+                    android.widget.Toast.makeText(MainActivity.this, "Allow ytm-rs to install apps, then tap Install again", android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (!installReceiver) {
+                    installReceiver = true;
+                    android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
+                        public void onReceive(android.content.Context c, Intent i) {
+                            int status = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+                            if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                                Intent confirm = (Intent) i.getParcelableExtra(Intent.EXTRA_INTENT);
+                                if (confirm != null) {
+                                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                    c.startActivity(confirm);
+                                }
+                            } else if (status != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+                                String msg = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
+                                android.util.Log.w("ytm-rs", "update not installed: " + status + " " + msg);
+                                if (status != android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED) {
+                                    android.widget.Toast.makeText(c, "The update couldn't be installed", android.widget.Toast.LENGTH_LONG).show();
+                                }
+                            }
+                        }
+                    };
+                    android.content.IntentFilter f = new android.content.IntentFilter(INSTALLED);
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        getApplicationContext().registerReceiver(r, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+                    } else {
+                        getApplicationContext().registerReceiver(r, f);
+                    }
+                }
+                // The 20 MB copy into the session off the UI thread.
+                final android.content.Context app = getApplicationContext();
+                new Thread(new Runnable() {
+                    public void run() {
+                        android.content.pm.PackageInstaller pi = app.getPackageManager().getPackageInstaller();
+                        android.content.pm.PackageInstaller.Session session = null;
+                        try {
+                            android.content.pm.PackageInstaller.SessionParams params = new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                            params.setAppPackageName(app.getPackageName());
+                            java.io.File apk = new java.io.File(path);
+                            params.setSize(apk.length());
+                            session = pi.openSession(pi.createSession(params));
+                            java.io.InputStream in = new java.io.FileInputStream(apk);
+                            java.io.OutputStream out = session.openWrite("update.apk", 0, apk.length());
+                            byte[] buf = new byte[1 << 16];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                out.write(buf, 0, n);
+                            }
+                            session.fsync(out);
+                            out.close();
+                            in.close();
+                            Intent done = new Intent(INSTALLED).setPackage(app.getPackageName());
+                            int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
+                            session.commit(android.app.PendingIntent.getBroadcast(app, 1, done, flags).getIntentSender());
+                            session.close();
+                        } catch (Exception e) {
+                            android.util.Log.w("ytm-rs", "couldn't start installing the update", e);
+                            if (session != null) {
+                                session.abandon();
+                            }
+                        }
+                    }
+                }, "update-install").start();
+            }
+        });
+    }
+
     private static final int PICK_FILE = 4711;
     private static volatile String pickedFile;
 
