@@ -4,6 +4,13 @@ fn main() {
     theme_covers();
     theme_presets();
     lastfm_key();
+    // The Windows build released beside the APK (YTM_PORT_RELEASES=1): it updates from
+    // the Android port's releases, not the desktop app's (src/update.rs).
+    println!("cargo:rerun-if-env-changed=YTM_PORT_RELEASES");
+    println!("cargo:rustc-check-cfg=cfg(port_releases)");
+    if std::env::var("YTM_PORT_RELEASES").is_ok_and(|v| v.trim() == "1") {
+        println!("cargo:rustc-cfg=port_releases");
+    }
     // Recognize song's Core Audio tap is macOS 14.2 on: weakly, so the app still starts on
     // older macOS, which it checks before tapping.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

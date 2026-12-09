@@ -60,8 +60,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-/// Where releases come from: the desktop app's own repository, or on Android the
-/// Android port's, whose tags are `android-v<version>`.
+/// Where releases come from: the desktop app's own repository, or on Android (and the
+/// Windows build released beside the APK, built with `YTM_PORT_RELEASES=1`) the Android
+/// port's, whose tags are `android-v<version>`.
 macro_rules! releases_of {
     ($repo:literal, $tag:literal) => {
         const ALL_RELEASES: &str = concat!("https://api.github.com/repos/", $repo, "/releases");
@@ -69,9 +70,9 @@ macro_rules! releases_of {
         pub const RELEASES: &str = concat!("https://github.com/", $repo, "/releases");
     };
 }
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", port_releases)))]
 releases_of!("grapedjuice/ytm-rs", "v");
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", port_releases))]
 releases_of!("DerSchnensch/ytm-rs-android", "android-v");
 
 /// A release's version from its tag (`v1.2.3`, or on Android `android-v1.2.3`).

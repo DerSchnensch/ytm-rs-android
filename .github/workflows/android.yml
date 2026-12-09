@@ -1,7 +1,8 @@
-name: Android APK
+name: Android APK and Windows
 
-# Work in progress goes to `dev`: it's built and the APK kept as the run's artifact, and
-# nothing on the repo's page changes. Only `main` (updated with the owner's go-ahead)
+# Each version is built twice: the APK, and a portable Windows build of the same app (so
+# a PC can join Your devices and settings sync). Work in progress goes to `dev`: it's
+# built and kept in a draft only the owner sees, and nothing on the repo's page changes. Only `main` (updated with the owner's go-ahead)
 # publishes a release.
 on:
   push:
@@ -103,11 +104,77 @@ jobs:
           name: ytm-rs-android-${{ env.V }}-arm64
           path: ${{ env.APK }}
 
-      # Each version is its own release, kept: a new version in the changelog makes a
-      # new one; a rebuild of the same version replaces only its APK and notes.
-      # dev: the APK goes into a draft release, which only the repo's owner sees (and which
-      # replaces the last one); nothing public changes.
-      - name: Keep the APK in a draft release (dev)
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64
+          cache-on-failure: true
+
+      - name: Version (the newest in ANDROID_CHANGELOG.md)
+        shell: bash
+        run: |
+          V=$(sed -n 's/^## \[\([0-9]*\.[0-9]*\.[0-9]*\)\].*/\1/p' ANDROID_CHANGELOG.md | head -1)
+          test -n "$V"
+          echo "V=$V" >> "$GITHUB_ENV"
+          echo "YTM_VERSION=$V" >> "$GITHUB_ENV"
+          echo "ZIP=ytm-rs-portable-$V.zip" >> "$GITHUB_ENV"
+
+      - name: Build ytm-rs.exe
+        # YTM_PORT_RELEASES: it updates from this repository's releases, not the desktop
+        # app's, so it's never swapped for the original.
+        env:
+          YTM_PORT_RELEASES: "1"
+          YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+        run: cargo build --release --locked --bin ytm-rs
+
+      - name: Portable zip
+        # As the desktop app's portable download: the exe and portable.txt, so settings
+        # stay in a "data" folder beside it, apart from an installed original.
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target/release/ytm-rs.exe out/
+          Copy-Item installer/portable.txt out/
+          Compress-Archive -Path out/* -DestinationPath $env:ZIP
+          Get-Item $env:ZIP | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ytm-rs-portable-${{ env.V }}
+          path: ${{ env.ZIP }}
+
+  # Each version is its own release, kept: a new version in the changelog makes a new one;
+  # a rebuild of the same version replaces only its files and notes. dev: the files go into
+  # a draft release, which only the repo's owner sees (and which replaces the last one).
+  release:
+    needs: [apk, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Version
+        run: |
+          V=$(sed -n 's/^## \[\([0-9]*\.[0-9]*\.[0-9]*\)\].*/\1/p' ANDROID_CHANGELOG.md | head -1)
+          test -n "$V"
+          echo "V=$V" >> "$GITHUB_ENV"
+          echo "APK=dist/ytm-rs-android-$V-arm64.apk" >> "$GITHUB_ENV"
+          echo "ZIP=dist/ytm-rs-portable-$V.zip" >> "$GITHUB_ENV"
+          ls -la dist
+
+      - name: Keep the files in a draft release (dev)
         if: github.ref == 'refs/heads/dev'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,7 +183,7 @@ jobs:
           for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft and .name == "dev build") | .id'); do
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
           done
-          gh release create android-dev "$APK" --draft --target "$GITHUB_SHA" --title "dev build" --notes "Test build of $V from ${GITHUB_SHA::7}. Not published."
+          gh release create android-dev "$APK" "$ZIP" --draft --target "$GITHUB_SHA" --title "dev build" --notes "Test build of $V from ${GITHUB_SHA::7}. Not published."
 
       - name: Publish the release for this version
         if: github.ref == 'refs/heads/main'
@@ -126,10 +193,18 @@ jobs:
           set -eu
           TAG="android-v$V"
           awk -v v="$V" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' ANDROID_CHANGELOG.md > notes.md
-          printf '\n---\n**Install:** download `%s` below and open it on your phone (allow installs from your browser or files app). It installs over any earlier version and keeps your sign-in and settings.\n\nBuilt from %s. Full history: [ANDROID_CHANGELOG.md](https://github.com/%s/blob/main/ANDROID_CHANGELOG.md).\n' "$APK" "${GITHUB_SHA::7}" "$GITHUB_REPOSITORY" >> notes.md
+          cat >> notes.md <<NOTES
+
+          ---
+          **Install on Android:** download \`${APK#dist/}\` below and open it on your phone (allow installs from your browser or files app). It installs over any earlier version and keeps your sign-in and settings.
+
+          **On Windows:** download \`${ZIP#dist/}\`, unzip it anywhere and run \`ytm-rs.exe\`. It keeps its settings in a \`data\` folder beside it, apart from an installed ytm-rs, and updates itself from these releases. Sign in with the same Google account as on your phone for Your devices and settings sync.
+
+          Built from ${GITHUB_SHA::7}. Full history: [ANDROID_CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/main/ANDROID_CHANGELOG.md).
+          NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+            gh release upload "$TAG" "$APK" "$ZIP" --clobber
             gh release edit "$TAG" --notes-file notes.md --latest
           else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "ytm-rs for Android $V" --notes-file notes.md --latest
+            gh release create "$TAG" "$APK" "$ZIP" --target "$GITHUB_SHA" --title "ytm-rs for Android $V" --notes-file notes.md --latest
           fi
