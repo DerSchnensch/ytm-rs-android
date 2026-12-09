@@ -313,7 +313,7 @@ async fn serve(account: Account, me: Me, mut out: mpsc::UnboundedReceiver<Out>, 
     let fullname = info.get_fullname().to_owned();
     daemon.register(info).context("couldn't say so on the network")?;
     let found = daemon.browse(SERVICE).context("couldn't look on the network")?;
-    log::info!("connect: on port {port}, as {}", me.id);
+    log::info!("connect: on port {port}, as {}, account {}", me.id, &account.tag[..4]);
     let me = Arc::new(me);
     let (conn_tx, mut conn_rx) = mpsc::unbounded_channel::<Conn>();
     let mut peers: HashMap<String, (mpsc::UnboundedSender<String>, u64)> = HashMap::new();
@@ -329,9 +329,17 @@ async fn serve(account: Account, me: Me, mut out: mpsc::UnboundedReceiver<Out>, 
             }
             event = found.recv_async() => {
                 let Ok(event) = event else { break Ok(()) };
-                let mdns_sd::ServiceEvent::ServiceResolved(s) = event else { continue };
+                let s = match event {
+                    mdns_sd::ServiceEvent::ServiceResolved(s) => s,
+                    mdns_sd::ServiceEvent::ServiceFound(_, name) => {
+                        log::info!("connect: saw {name}");
+                        continue;
+                    }
+                    _ => continue,
+                };
                 let txt = |k| s.txt_properties.get_property_val_str(k);
                 let (Some(id), Some(tag)) = (txt("id"), txt("acct")) else { continue };
+                log::info!("connect: found {id} at {:?}:{}, account {}{}", s.get_addresses_v4(), s.port, tag.get(..4).unwrap_or(tag), if tag == account.tag { "" } else { " (another account)" });
                 // Ours, someone else's, or one already talked to. The lower id dials.
                 if tag != account.tag || id == me.id || me.id.as_str() > id || peers.contains_key(id) || dialing.contains(id) {
                     continue;
