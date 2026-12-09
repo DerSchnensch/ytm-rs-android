@@ -1682,6 +1682,9 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     let hovered = pointer_on(&base) && (ui.ctx().dragged_id().is_none() || !ui.input(|i| i.pointer.is_decidedly_dragging()));
     let like_on_hover = !o.pick && o.selected.is_none();
     let (rating, show_rating, dimmed) = super::ratings::row(ui, t, o.liked, hovered && like_on_hover);
+    // Android shows every row's heart: empty while the song's rating is still being read,
+    // so a page's hearts are all there at once instead of popping in one by one.
+    let rating = if cfg!(target_os = "android") && show_rating { rating.or(Some(SongRating::Indifferent)) } else { rating };
     let rating = rating.filter(|r| show_rating && (*r != SongRating::Indifferent || like_on_hover));
     let opacity = if dimmed { 0.58 } else { 1.0 };
     let dur_w = 52.0;
@@ -1860,10 +1863,16 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
                 // The heart itself shows the pointer's on it: an empty one fills grey, as a
                 // ring of colour round it looked like part of the row (#505).
                 let ink = if !highlighted { dim } else if theme::light() { theme::text() } else { Color32::WHITE };
-                let fill = if rating == SongRating::Like { ink } else { theme::text_dim() };
+                // Liking it fills it red with a little pop, like the player's heart. A row
+                // that first shows up liked starts filled, no pop.
+                let liked = rating == SongRating::Like;
+                let pop = theme::anim_bool(ui.ctx(), ("row-liked", super::ratings::rating_id(t)), liked, 0.3);
+                let size = 14.0 * (1.0 + 0.25 * (pop * std::f32::consts::PI).sin());
+                let red = theme::with_alpha(theme::RED, opacity);
+                let outline = theme::lerp_color(ink, red, pop);
                 // The pointer only: keyboard focus has its ring, and a filled heart would read as liked.
-                let filled = if rating == SongRating::Like || button.hovered() { 1.0 } else { 0.0 };
-                super::ratings::unlike_heart(ui, slot.center(), 14.0, filled, ink, fill, gesture.progress);
+                let (filled, fill) = if !liked && button.hovered() { (1.0, theme::text_dim()) } else { (pop, red) };
+                super::ratings::unlike_heart(ui, slot.center(), size, filled, outline, fill, gesture.progress);
             }
             focus_ring(ui, &button, slot, 13.0);
         }

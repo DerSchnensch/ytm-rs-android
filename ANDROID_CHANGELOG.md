@@ -2,6 +2,12 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.2.0] - 2026-12-09
+
+### Hearts on song rows
+- A page's hearts all show at once as it opens. Before, they popped in one by one while the app asked YouTube Music about each song.
+- Liking a song from its row fills the heart red with a little pop, the same as the heart in the player bar. Liked songs show a red heart in every list.
+
 ## [1.1.7] - 2026-12-09
 
 ### Your devices, like Spotify Connect
