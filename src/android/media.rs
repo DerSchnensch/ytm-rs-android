@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use jni::objects::{JString, JValue};
-use souvlaki::{LoopStatus, MediaControlEvent, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig};
+use souvlaki::{LoopStatus, MediaControlEvent, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
 
 use super::with_java;
 
@@ -122,6 +122,9 @@ fn parse(line: &str) -> Option<MediaControlEvent> {
         "repeat:0" => MediaControlEvent::SetLoopStatus(LoopStatus::None),
         "repeat:1" => MediaControlEvent::SetLoopStatus(LoopStatus::Playlist),
         "repeat:2" => MediaControlEvent::SetLoopStatus(LoopStatus::Track),
+        // A remote's fast-forward and rewind keys: 10 seconds a press.
+        "ff" => MediaControlEvent::SeekBy(SeekDirection::Forward, Duration::from_secs(10)),
+        "rew" => MediaControlEvent::SeekBy(SeekDirection::Backward, Duration::from_secs(10)),
         _ => {
             let ms: u64 = line.strip_prefix("seek:")?.parse().ok()?;
             MediaControlEvent::SetPosition(MediaPosition(Duration::from_millis(ms)))

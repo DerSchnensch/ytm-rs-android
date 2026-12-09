@@ -552,6 +552,15 @@ pub(crate) struct Focus {
     /// TV remote mode: the arrows (or Tab) just moved the focus, so the focused widget is
     /// to be scrolled into view where it's laid out next.
     scroll_to_focused: bool,
+
+    /// TV remote mode: the widgets interested in focus this pass, and their layers. The
+    /// arrows move only between these, so not to a widget behind a modal window (shown,
+    /// but not interested).
+    interested_now: IdMap<LayerId>,
+
+    /// TV remote mode: a sheet over the app (Settings, say) whose widgets the arrows keep
+    /// to this pass, as they would to a modal's. Set each pass it shows.
+    dpad_trap: Option<LayerId>,
 }
 
 /// The widget with focus.
@@ -585,6 +594,8 @@ impl Focus {
 
     fn begin_pass(&mut self, new_input: &crate::data::input::RawInput, dpad: bool) {
         self.dpad = dpad;
+        self.interested_now.clear();
+        self.dpad_trap = None;
         self.id_two_frames_ago = self.id_previous_frame;
         self.id_previous_frame = self.focused();
         if let Some(id) = self.id_next_frame.take() {
@@ -680,7 +691,10 @@ impl Focus {
         self.id_previous_frame == Some(id)
     }
 
-    fn interested_in_focus(&mut self, id: Id) {
+    fn interested_in_focus(&mut self, id: Id, layer_id: LayerId) {
+        if self.dpad {
+            self.interested_now.insert(id, layer_id);
+        }
         // The rect is updated at the end of the frame.
         self.focus_widgets_cache
             .entry(id)
@@ -771,6 +785,19 @@ impl Focus {
             }
         });
 
+        // A sheet keeps the arrows: from behind it, they go to its first widget.
+        let trap = self.dpad_trap.filter(|_| self.dpad);
+        if let Some(trap) = trap
+            && self.interested_now.get(&current_focused.id) != Some(&trap)
+        {
+            return self
+                .focus_widgets_cache
+                .iter()
+                .filter(|(id, _)| self.interested_now.get(id) == Some(&trap))
+                .min_by(|(_, a), (_, b)| (a.top(), a.left()).partial_cmp(&(b.top(), b.left())).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(id, _)| *id);
+        }
+
         let current_rect = self.focus_widgets_cache.get(&current_focused.id)?;
 
         let mut best_score = f32::INFINITY;
@@ -779,7 +806,10 @@ impl Focus {
         // iteration order should only matter in case of a tie, and that should be very rare
         #[expect(clippy::iter_over_hash_type)]
         for (candidate_id, candidate_rect) in &self.focus_widgets_cache {
-            if *candidate_id == current_focused.id {
+            if *candidate_id == current_focused.id
+                || (self.dpad && !self.interested_now.contains_key(candidate_id))
+                || trap.is_some_and(|t| self.interested_now.get(candidate_id) != Some(&t))
+            {
                 continue;
             }
 
@@ -1023,7 +1053,13 @@ impl Memory {
         if !self.allows_interaction(layer_id) {
             return;
         }
-        self.focus_mut().interested_in_focus(id);
+        self.focus_mut().interested_in_focus(id, layer_id);
+    }
+
+    /// TV remote mode: the arrows keep to this layer's widgets this pass, as to a modal's
+    /// (for a sheet over the app that isn't a [`crate::Modal`]).
+    pub fn set_dpad_trap(&mut self, layer_id: LayerId) {
+        self.focus_mut().dpad_trap = Some(layer_id);
     }
 
     /// The navigation request after applying the focused widget's event filter.

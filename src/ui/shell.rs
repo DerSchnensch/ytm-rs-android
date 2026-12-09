@@ -1980,7 +1980,10 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     } else {
         Rect::from_min_size(pos2(track_rect.left(), edge_y), vec2(track_rect.width(), 14.0))
     };
-    let resp = ui.interact(bar_hit, ui.scope_id().with("progress"), Sense::click_and_drag());
+    // TV: the remote's ring passes over the line (no pointer to seek with; the remote's
+    // fast-forward and rewind keys seek), so the arrows aren't caught on it.
+    let seek_sense = if super::tv() { Sense::CLICK | Sense::DRAG } else { Sense::click_and_drag() };
+    let resp = ui.interact(bar_hit, ui.scope_id().with("progress"), seek_sense);
     let resp = if total > 0.0 { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
     resp.widget_info(|| egui::WidgetInfo::slider(total > 0.0, pos as f64, crate::tr!("ui-seek")));
     // Right-click: A-B repeat, from or to the point clicked.
@@ -1992,7 +1995,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     let knob_rect = Rect::from_center_size(knob_at, chrome.progress_thumb_pill.map_or(Vec2::splat(2.0 * chrome.progress_thumb_px), |[w, h]| vec2(w, h)));
     let always = progress_thumb && app.seek_knob_always && total > 0.0 && !app.queue_float.is_some_and(|q| q.intersects(knob_rect));
     let knob_resp = always.then(|| {
-        let knob = egui::Area::new(ui.scope_id().with("seek-knob-hit")).order(egui::Order::Middle).constrain(false).fixed_pos(knob_rect.min).show(ui.ctx(), |ui| ui.allocate_rect(knob_rect, Sense::click_and_drag()));
+        let knob = egui::Area::new(ui.scope_id().with("seek-knob-hit")).order(egui::Order::Middle).constrain(false).fixed_pos(knob_rect.min).show(ui.ctx(), |ui| ui.allocate_rect(knob_rect, seek_sense));
         ui.ctx().move_to_top(knob.response.layer_id);
         knob.inner.on_hover_cursor(egui::CursorIcon::PointingHand)
     });
@@ -2002,7 +2005,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     // and it would go on covering the page that far above (see `widgets::pointer_on`).
     let lip = Rect::from_min_max(pos2(track_rect.left(), edge_y - SEEK_LIP), pos2(track_rect.right(), edge_y));
     let lip_resp = (!above && !at_bottom && total > 0.0).then(|| {
-        let area = egui::Area::new(ui.scope_id().with("seek-lip-hit")).order(egui::Order::Middle).constrain(false).fixed_pos(lip.min).show(ui.ctx(), |ui| ui.allocate_rect(lip, Sense::click_and_drag()));
+        let area = egui::Area::new(ui.scope_id().with("seek-lip-hit")).order(egui::Order::Middle).constrain(false).fixed_pos(lip.min).show(ui.ctx(), |ui| ui.allocate_rect(lip, seek_sense));
         // Kept above what can be over the page there, or it would take the press: now playing
         // (the bar has a layer of its own over it then, kept above the sheet), or the narrow
         // window's floating queue, whose bottom edge is empty padding above the bar.

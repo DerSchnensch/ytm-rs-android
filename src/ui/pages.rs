@@ -2148,13 +2148,18 @@ pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
     let sheet = sheet.translate(vec2(0.0, (1.0 - theme::ease_out(e)) * 14.0));
     // Over the queue, when it floats over the page too.
     ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("settings-sheet")));
+    // TV: the remote's arrows stay in Settings (Back closes it).
+    if super::tv() {
+        ctx.memory_mut(|m| m.set_dpad_trap(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("settings-sheet"))));
+    }
     // Phones: it reaches the window's very top, behind the camera.
     let phone = super::phone::on();
     let reach = if phone { region.with_min_y(super::shell::bleed(region).top()) } else { region };
     egui::Area::new(egui::Id::unique("settings-sheet")).order(egui::Order::Middle).fixed_pos(region.min).constrain(false).show(ctx, |ui| {
         ui.set_clip_rect(reach);
         // The app shows through, dimmed, and a click on it closes Settings.
-        let scrim = ui.allocate_rect(region, Sense::click());
+        // Not focusable: Esc or Back closes Settings, and the remote's ring has no use for it.
+        let scrim = ui.allocate_rect(region, Sense::CLICK);
         ui.painter().rect_filled(reach, 0.0, theme::shade(0.45 * e));
         super::titlebar::drag_area(ui, Rect::from_min_size(region.min, vec2(region.width(), top)), "settings-scrim");
         ui.multiply_opacity(e);

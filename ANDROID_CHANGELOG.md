@@ -8,7 +8,9 @@ Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its 
 - The app runs on TVs: it's on the TV's home screen with its own banner, and works with the remote.
 - The remote's arrows move between buttons, with a ring around the one you're on, and the page scrolls to follow it. OK presses it, and Back goes back as on a phone.
 - Text boxes wait for OK: moving over the search box doesn't open the keyboard, and OK on it starts typing.
-- The remote's play/pause, next and previous buttons control the music, in the app and out of it.
+- The remote's play/pause, next and previous buttons control the music, in the app and out of it. Fast-forward and rewind skip 10 seconds.
+- In Settings, the arrows stay in Settings until Back closes it, and the ring only lands on things OK can press (not on the progress line).
+- Lighter on a TV's slower chip: while music plays, the app redraws less often (the progress line still moves smoothly).
 - An Android TV APK beside the phone one (`ytm-rs-android-tv-<version>-armv7.apk`): 32-bit, for TVs and TV boxes that run 32-bit Android, as many do. It updates to the TV APK.
 
 ## [1.2.3] - 2026-12-09

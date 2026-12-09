@@ -1522,8 +1522,10 @@ impl Context {
     ) -> Response {
         debug_assert!(!w.rect.any_nan(), "widget rect is NaN: {:?}", w.rect);
 
+        // TV remote mode: only what OK can press takes the focus (not drag-only handles).
         let interested_in_focus = w.enabled
             && w.sense.is_focusable()
+            && (w.sense.senses_click() || !self.options(|o| o.dpad_navigation))
             && self.memory(|mem| mem.allows_interaction(w.layer_id));
 
         // Remember this widget

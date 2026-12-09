@@ -2234,21 +2234,24 @@ impl eframe::App for App {
         // the screen's refresh rate" on. Paused draws nothing; buffering and the tray poll
         // at 4 fps. Each egui frame re-lays-out the UI, so frame rate is the main CPU cost.
         let playing = self.playing();
+        // A TV's slower chip, seen from the couch: the line moves under a pixel a frame at
+        // 12 fps on a TV, and the playing row's bars read as smooth at 30.
+        let (glide, bars) = if tv() { (83, 33) } else { (33, 16) };
         if self.window_hidden {
             // In the tray or minimized: nothing to draw, only the player bookkeeping.
             if playing || self.buffering {
                 ctx.request_repaint_after(Duration::from_millis(250));
             }
         } else if self.np_open && playing && !self.mini.busy() {
-            pace::repaint_after(ctx, Duration::from_millis(33));
+            pace::repaint_after(ctx, Duration::from_millis(glide));
         } else if playing && widgets::equalizer_shown(ctx) {
             // The playing row's bars need a steady, full rate to read as smooth.
-            pace::repaint_after(ctx, Duration::from_millis(16));
+            pace::repaint_after(ctx, Duration::from_millis(bars));
         } else if playing {
             // The progress line and the time glide with the extrapolated position
             // (`position_smooth`), which needs a frame to show each step: at 4 fps it stepped.
             // A line a few pixels a second needs no more than the now-playing view's 30.
-            pace::repaint_after(ctx, Duration::from_millis(33));
+            pace::repaint_after(ctx, Duration::from_millis(glide));
         } else if self.buffering {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
@@ -3408,6 +3411,49 @@ mod tv_tests {
             frame(ctx, *time, Vec::new());
         }
         frame(ctx, *time, Vec::new())
+    }
+
+    /// A sheet over the page, as Settings is: a column of three buttons in an area of its
+    /// own, beside a page button and above a player-bar button. The sheet's ids, then the
+    /// page's and the bar's.
+    fn sheet_frame(ctx: &egui::Context, time: f64, events: Vec<Event>) -> (Vec<Id>, Id, Id) {
+        let mut sheet = Vec::new();
+        let (mut page, mut bar) = (Id::NULL, Id::NULL);
+        let raw = RawInput { screen_rect: Some(SCREEN), time: Some(time), events, ..Default::default() };
+        ctx.run_ui(raw, |ui| {
+            page = ui.put(Rect::from_min_size(pos2(10.0, 10.0), vec2(40.0, 20.0)), egui::Button::new("page")).id;
+            bar = ui.put(Rect::from_min_size(pos2(200.0, 170.0), vec2(40.0, 20.0)), egui::Button::new("bar")).id;
+            let layer = egui::LayerId::new(egui::Order::Middle, Id::new("sheet"));
+            ui.ctx().memory_mut(|m| m.set_dpad_trap(layer));
+            egui::Area::new(layer.id).order(egui::Order::Middle).fixed_pos(pos2(100.0, 10.0)).show(ui.ctx(), |ui| {
+                for i in 0..3 {
+                    sheet.push(ui.add_sized(vec2(120.0, 30.0), egui::Button::new(format!("row {i}"))).id);
+                }
+            });
+        })
+        .textures_delta
+        .clear();
+        (sheet, page, bar)
+    }
+
+    #[test]
+    fn the_remote_keeps_to_a_sheet_over_the_page() {
+        let ctx = egui::Context::default();
+        ctx.options_mut(|o| o.dpad_navigation = true);
+        let (sheet, page, _) = sheet_frame(&ctx, 0.0, Vec::new());
+        ctx.memory_mut(|m| m.request_focus(page));
+        let mut time = 0.0;
+        let mut step = |key| {
+            time += 0.5;
+            sheet_frame(&ctx, time, press(key));
+            sheet_frame(&ctx, time + 0.1, Vec::new());
+            ctx.memory(|m| m.focused())
+        };
+        assert_eq!(step(Key::ArrowDown), Some(sheet[0]), "from behind the sheet, to its first row");
+        assert_eq!(step(Key::ArrowDown), Some(sheet[1]));
+        assert_eq!(step(Key::ArrowDown), Some(sheet[2]));
+        assert_eq!(step(Key::ArrowDown), Some(sheet[2]), "not on down to the player bar under it");
+        assert_eq!(step(Key::ArrowLeft), Some(sheet[2]), "nor left to the page");
     }
 
     #[test]

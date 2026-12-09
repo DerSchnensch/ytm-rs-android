@@ -65,6 +65,9 @@ final class MediaBridge {
                 @Override public void onSkipToNext() { push("next"); }
                 @Override public void onSkipToPrevious() { push("prev"); }
                 @Override public void onSeekTo(long pos) { push("seek:" + pos); }
+                // A TV remote's (or headset's) fast-forward and rewind keys.
+                @Override public void onFastForward() { push("ff"); }
+                @Override public void onRewind() { push("rew"); }
             }, MAIN);
             Intent open = new Intent(app, MainActivity.class);
             open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
@@ -196,7 +199,8 @@ final class MediaBridge {
                 s.setPlaybackState(new PlaybackState.Builder()
                         .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
-                                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP)
+                                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP
+                                | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND)
                         .setState(st, positionMs, state == 2 ? 1f : 0f)
                         .build());
                 PlaybackService.refresh();
