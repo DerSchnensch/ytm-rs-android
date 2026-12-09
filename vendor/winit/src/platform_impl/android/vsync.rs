@@ -34,7 +34,15 @@ struct Shared {
 extern "C" fn on_vsync(frame_time_nanos: std::ffi::c_long, data: *mut c_void) {
     // SAFETY: `data` is the leaked `Shared` below, alive for the whole process.
     let s = unsafe { &*(data as *const Shared) };
-    s.fired.store((frame_time_nanos as i64).max(1), Ordering::Release);
+    // On 32-bit Android (many TVs) `long` is 32 bits, too few for the time in ns: it wraps,
+    // every vsync looked long past, and no frame ever started. There the time the callback
+    // runs, just after the vsync, stands in for it.
+    let at = if std::mem::size_of::<std::ffi::c_long>() < 8 {
+        super::resample::now_ns()
+    } else {
+        frame_time_nanos as i64
+    };
+    s.fired.store(at.max(1), Ordering::Release);
     s.waker.wake();
 }
 
