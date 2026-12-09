@@ -2,11 +2,13 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
-## [1.3.1] - 2026-12-09
+## [1.3.2] - 2026-12-09
 
 ### Changed
 - Updates download inside the app, with no browser: once one is ready, Install update hands it to Android's installer, which installs it over this copy. The first time, Android asks you to let ytm-rs install apps.
 - TV: the visualizer stands beside the menu, not under it, and rises from the bottom of the screen (there's no player bar on a TV).
+
+## [1.3.1] - 2026-12-09
 
 ### Fixed
 - No crash when a second copy of the app opens (from another task, or the widget): the running one comes to the front instead.
