@@ -1537,6 +1537,16 @@ impl Context {
 
             if allow_focus && interested_in_focus {
                 ctx.memory.interested_in_focus(w.id, w.layer_id);
+                // TV remote mode: the widget the arrows moved to comes into view, by the
+                // scroll areas it's in (the innermost on each axis it scrolls).
+                if ctx.memory.take_scroll_to_focused(w.id) {
+                    let animation = ctx.memory.options.style().scroll_animation;
+                    let rect = w.rect;
+                    ctx.viewport().this_pass.scroll_target = [
+                        Some(crate::pass_state::ScrollTarget::new(rect.x_range(), None, animation)),
+                        Some(crate::pass_state::ScrollTarget::new(rect.y_range(), None, animation)),
+                    ];
+                }
             }
         });
 

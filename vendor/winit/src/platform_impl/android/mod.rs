@@ -524,6 +524,17 @@ impl<T: 'static> EventLoop<T> {
                     {
                         input_status = InputStatus::Unhandled
                     },
+                    // ytm-rs: media keys (a TV remote's play/pause, a headset's button) are
+                    // left to Android, which hands them to the app's media session.
+                    Keycode::MediaPlayPause
+                    | Keycode::MediaPlay
+                    | Keycode::MediaPause
+                    | Keycode::MediaStop
+                    | Keycode::MediaNext
+                    | Keycode::MediaPrevious
+                    | Keycode::MediaFastForward
+                    | Keycode::MediaRewind
+                    | Keycode::Headsethook => input_status = InputStatus::Unhandled,
                     keycode => {
                         let state = match key.action() {
                             KeyAction::Down => event::ElementState::Pressed,

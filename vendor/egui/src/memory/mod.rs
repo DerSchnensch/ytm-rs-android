@@ -321,6 +321,14 @@ pub struct Options {
     ///
     /// Default is `false`.
     pub reduce_texture_memory: bool,
+
+    /// TV remote mode (ytm-rs on Android TV): an arrow key with nothing focused focuses
+    /// the first widget that takes focus, and a widget the arrows (or Tab) move the focus
+    /// to is scrolled into view, by the scroll areas around it on either axis.
+    ///
+    /// Default is `false`.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub dpad_navigation: bool,
 }
 
 impl Default for Options {
@@ -349,6 +357,7 @@ impl Default for Options {
             // Input:
             input_options: Default::default(),
             reduce_texture_memory: false,
+            dpad_navigation: false,
         }
     }
 }
@@ -406,6 +415,7 @@ impl Options {
             warn_on_id_clash,
             input_options,
             reduce_texture_memory,
+            dpad_navigation: _,
         } = self;
 
         use crate::Widget as _;
@@ -535,6 +545,13 @@ pub(crate) struct Focus {
 
     /// A cache of widget IDs that are interested in focus with their corresponding rectangles.
     focus_widgets_cache: IdMap<Rect>,
+
+    /// [`Options::dpad_navigation`], as of this pass.
+    dpad: bool,
+
+    /// TV remote mode: the arrows (or Tab) just moved the focus, so the focused widget is
+    /// to be scrolled into view where it's laid out next.
+    scroll_to_focused: bool,
 }
 
 /// The widget with focus.
@@ -566,7 +583,8 @@ impl Focus {
         self.focused_widget.as_ref().map(|w| w.id)
     }
 
-    fn begin_pass(&mut self, new_input: &crate::data::input::RawInput) {
+    fn begin_pass(&mut self, new_input: &crate::data::input::RawInput, dpad: bool) {
+        self.dpad = dpad;
         self.id_two_frames_ago = self.id_previous_frame;
         self.id_previous_frame = self.focused();
         if let Some(id) = self.id_next_frame.take() {
@@ -606,6 +624,11 @@ impl Focus {
                 self.focus_direction = cardinality;
             }
 
+            // TV remote mode: with nothing focused, an arrow starts at the first widget.
+            if self.dpad && self.focused_widget.is_none() && self.focus_direction.is_cardinal() {
+                self.focus_direction = FocusDirection::Next;
+            }
+
             if let crate::Event::AccessKitActionRequest(accesskit::ActionRequest {
                 action: accesskit::Action::Focus,
                 target_node,
@@ -637,6 +660,7 @@ impl Focus {
             && let Some(found_widget) = self.find_widget_in_direction(used_ids)
         {
             self.focused_widget = Some(FocusWidget::new(found_widget));
+            self.scroll_to_focused = self.dpad;
         }
 
         if let Some(focused_widget) = self.focused_widget {
@@ -665,6 +689,7 @@ impl Focus {
         if self.give_to_next && !self.had_focus_last_frame(id) {
             self.focused_widget = Some(FocusWidget::new(id));
             self.give_to_next = false;
+            self.scroll_to_focused = self.dpad;
         } else if self.focused() == Some(id) {
             if self.focus_direction == FocusDirection::Next {
                 self.focused_widget = None;
@@ -672,6 +697,7 @@ impl Focus {
                 self.reset_focus();
             } else if self.focus_direction == FocusDirection::Previous {
                 self.id_next_frame = self.last_interested; // frame-delay so gained_focus works
+                self.scroll_to_focused = self.dpad;
                 self.reset_focus();
             }
         } else if self.focus_direction == FocusDirection::Next
@@ -680,6 +706,7 @@ impl Focus {
         {
             // nothing has focus and the user pressed tab - give focus to the first widgets that wants it:
             self.focused_widget = Some(FocusWidget::new(id));
+            self.scroll_to_focused = self.dpad;
             self.reset_focus();
         } else if self.focus_direction == FocusDirection::Previous
             && self.focused_widget.is_none()
@@ -687,6 +714,7 @@ impl Focus {
         {
             // nothing has focus and the user pressed Shift+Tab - give focus to the last widgets that wants it:
             self.focused_widget = self.last_interested.map(FocusWidget::new);
+            self.scroll_to_focused = self.dpad;
             self.reset_focus();
         }
 
@@ -802,10 +830,11 @@ impl Memory {
 
         self.options.begin_pass(new_raw_input);
 
+        let dpad = self.options.dpad_navigation;
         self.focus
             .entry(self.viewport_id)
             .or_default()
-            .begin_pass(new_raw_input);
+            .begin_pass(new_raw_input, dpad);
     }
 
     pub(crate) fn end_pass(&mut self, used_ids: &IdMap<Rect>) {
@@ -1055,6 +1084,17 @@ impl Memory {
 
     pub(crate) fn focus(&self) -> Option<&Focus> {
         self.focus.get(&self.viewport_id)
+    }
+
+    /// TV remote mode: whether widget `id` has just been given the focus by the arrows (or
+    /// Tab) and is to be scrolled into view; once.
+    pub(crate) fn take_scroll_to_focused(&mut self, id: Id) -> bool {
+        let focus = self.focus_mut();
+        let take = focus.scroll_to_focused && focus.focused() == Some(id);
+        if take {
+            focus.scroll_to_focused = false;
+        }
+        take
     }
 
     pub(crate) fn focus_mut(&mut self) -> &mut Focus {
@@ -1466,13 +1506,13 @@ fn lost_focus_fires_after_mid_frame_focus_transfer() {
 
     // Frame N-1
     {
-        focus.begin_pass(&raw);
+        focus.begin_pass(&raw, false);
         focus.focused_widget = Some(FocusWidget::new(a));
     }
 
     // Frame N: `A` is focused at start; user clicks `B` mid-frame
     {
-        focus.begin_pass(&raw);
+        focus.begin_pass(&raw, false);
         assert_eq!(focus.id_previous_frame, Some(a));
         assert!(!lost_focus_check(&focus, a));
         focus.focused_widget = Some(FocusWidget::new(b));
@@ -1480,7 +1520,7 @@ fn lost_focus_fires_after_mid_frame_focus_transfer() {
 
     // Frame N+1: `A` deferred lost_focus signal must fire
     {
-        focus.begin_pass(&raw);
+        focus.begin_pass(&raw, false);
         assert_eq!(focus.id_two_frames_ago, Some(a));
         assert_eq!(focus.id_previous_frame, Some(b));
         assert!(lost_focus_check(&focus, a), "`A` lost_focus must fire");
@@ -1489,7 +1529,7 @@ fn lost_focus_fires_after_mid_frame_focus_transfer() {
 
     // Frame N+2
     {
-        focus.begin_pass(&raw);
+        focus.begin_pass(&raw, false);
         assert!(
             !lost_focus_check(&focus, a),
             "A's lost_focus must stop firing once the two-frame window passes",

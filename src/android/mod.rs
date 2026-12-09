@@ -454,6 +454,19 @@ pub fn pin_icon(png: &[u8]) {
     }
 }
 
+/// Whether the app runs on a TV (Android TV / Google TV): driven with a remote's D-pad,
+/// no touchscreen. Asked once the activity is up, then kept.
+pub fn is_tv() -> bool {
+    static TV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(tv) = TV.get() {
+        return *tv;
+    }
+    match with_java(|env, activity| env.call_method(activity, "ytmIsTv", "()Z", &[])?.z()) {
+        Ok(tv) => *TV.get_or_init(|| tv),
+        Err(_) => false,
+    }
+}
+
 /// Settings › Mini player › Stop music when closed, as the floating player keeps it.
 pub fn stop_on_close() -> bool {
     static CACHED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);

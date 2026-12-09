@@ -2,6 +2,15 @@
 
 Every Android build of [ytm-rs](https://github.com/grapedjuice/ytm-rs) gets its own release, newest first. CI reads the version at the top of this file, so a new version heading here becomes a new release. Each APK installs over the one before it.
 
+## [1.3.0] - 2026-12-09
+
+### Android TV and Google TV
+- The app runs on TVs: it's on the TV's home screen with its own banner, and works with the remote.
+- The remote's arrows move between buttons, with a ring around the one you're on, and the page scrolls to follow it. OK presses it, and Back goes back as on a phone.
+- Text boxes wait for OK: moving over the search box doesn't open the keyboard, and OK on it starts typing.
+- The remote's play/pause, next and previous buttons control the music, in the app and out of it.
+- A 32-bit APK beside the 64-bit one (`ytm-rs-android-<version>-armv7.apk`), for TVs and TV boxes that run 32-bit Android, as many do. It updates to the 32-bit APK.
+
 ## [1.2.3] - 2026-12-09
 
 ### YTM Windows Companion

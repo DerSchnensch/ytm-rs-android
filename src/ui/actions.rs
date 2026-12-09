@@ -702,7 +702,8 @@ impl App {
         // focus with them (or its cursor, in a text box), and a menu, a dialog or the
         // palette is in front of the player.
         let covered = self.palette.is_open() || dialog_open || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer()).is_some();
-        if !typing && !covered {
+        // On a TV the arrows are the remote's, for moving between buttons.
+        if !typing && !covered && !super::tv() {
             let seeks: Vec<(bool, bool)> = ctx.input(|i| {
                 i.events
                     .iter()

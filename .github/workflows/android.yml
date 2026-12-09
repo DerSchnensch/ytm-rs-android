@@ -24,6 +24,14 @@ env:
 
 jobs:
   apk:
+    # Two APKs: 64-bit for phones and most else, and 32-bit for TVs and TV boxes that run
+    # 32-bit Android (many do, even on a 64-bit chip). Built side by side.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: arm64, abi: arm64-v8a, target: aarch64-linux-android, clang: aarch64-linux-android, libdir: aarch64-linux-android }
+          - { name: armv7, abi: armeabi-v7a, target: armv7-linux-androideabi, clang: armv7a-linux-androideabi, libdir: arm-linux-androideabi }
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -31,11 +39,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: android-arm64
+          key: android-${{ matrix.name }}
           cache-on-failure: true
 
       - name: Tools
@@ -44,9 +52,10 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
           # Bindgen (QuickJS's bindings) needs the API level in the target, as the NDK's
           # headers do, and the NDK's headers rather than the runner's.
-          ARGS="--target=aarch64-linux-android$API --sysroot=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=$ARGS" >> "$GITHUB_ENV"
-          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64-linux-android=$ARGS" >> "$GITHUB_ENV"
+          T=${{ matrix.target }}
+          ARGS="--target=${{ matrix.clang }}$API --sysroot=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_${T//-/_}=$ARGS" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_$T=$ARGS" >> "$GITHUB_ENV"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-* | grep -E 'android-[0-9]+$' | sort -V | tail -1)
           echo "BT=$BT" >> "$GITHUB_ENV"
@@ -60,7 +69,7 @@ jobs:
           IFS=. read -r MA MI PA <<< "$V"
           echo "V=$V" >> "$GITHUB_ENV"
           echo "VC=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_ENV"
-          echo "APK=ytm-rs-android-$V-arm64.apk" >> "$GITHUB_ENV"
+          echo "APK=ytm-rs-android-$V-${{ matrix.name }}.apk" >> "$GITHUB_ENV"
           # The app's own version (Settings › About, and what Updates compares with
           # the releases here), in place of the desktop version in Cargo.toml.
           echo "YTM_VERSION=$V" >> "$GITHUB_ENV"
@@ -71,13 +80,13 @@ jobs:
         env:
           YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-        run: cargo ndk -t arm64-v8a -P "$API" build --release --lib 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+        run: cargo ndk -t ${{ matrix.abi }} -P "$API" build --release --lib 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
 
       - name: Build APK
         run: |
           set -eux
           OUT=build/apk
-          rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/lib/arm64-v8a"
+          rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/lib/${{ matrix.abi }}"
           # Resources and manifest.
           "$BT/aapt2" compile --dir android/res -o "$OUT/res.zip"
           "$BT/aapt2" link -o "$OUT/base.apk" -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml "$OUT/res.zip" --auto-add-overlay --version-code "$VC" --version-name "$V" --replace-version
@@ -85,10 +94,10 @@ jobs:
           javac -source 8 -target 8 -nowarn -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" -d "$OUT/classes" $(find android/java -name '*.java')
           "$BT/d8" --release --min-api "$API" --lib "$ANDROID_JAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
           # Native code, and the C++ runtime if it's needed.
-          SO=target/aarch64-linux-android/release/libytm_rs.so
-          cp "$SO" "$OUT/lib/arm64-v8a/"
+          SO=target/${{ matrix.target }}/release/libytm_rs.so
+          cp "$SO" "$OUT/lib/${{ matrix.abi }}/"
           if "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$SO" | grep -q 'libc++_shared'; then
-            cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so "$OUT/lib/arm64-v8a/"
+            cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.libdir }}/libc++_shared.so "$OUT/lib/${{ matrix.abi }}/"
           fi
           "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$SO" | grep NEEDED
           cp "$OUT/base.apk" "$OUT/unsigned.apk"
@@ -101,7 +110,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ytm-rs-android-${{ env.V }}-arm64
+          name: ytm-rs-android-${{ env.V }}-${{ matrix.name }}
           path: ${{ env.APK }}
 
   windows:
@@ -171,6 +180,7 @@ jobs:
           test -n "$V"
           echo "V=$V" >> "$GITHUB_ENV"
           echo "APK=dist/ytm-rs-android-$V-arm64.apk" >> "$GITHUB_ENV"
+          echo "APK32=dist/ytm-rs-android-$V-armv7.apk" >> "$GITHUB_ENV"
           echo "ZIP=dist/ytm-windows-comp-$V.zip" >> "$GITHUB_ENV"
           ls -la dist
 
@@ -183,7 +193,7 @@ jobs:
           for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft and .name == "dev build") | .id'); do
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
           done
-          gh release create android-dev "$APK" "$ZIP" --draft --target "$GITHUB_SHA" --title "dev build" --notes "Test build of $V from ${GITHUB_SHA::7}. Not published."
+          gh release create android-dev "$APK" "$APK32" "$ZIP" --draft --target "$GITHUB_SHA" --title "dev build" --notes "Test build of $V from ${GITHUB_SHA::7}. Not published."
 
       - name: Publish the release for this version
         if: github.ref == 'refs/heads/main'
@@ -198,13 +208,15 @@ jobs:
           ---
           **Install on Android:** download \`${APK#dist/}\` below and open it on your phone (allow installs from your browser or files app). It installs over any earlier version and keeps your sign-in and settings.
 
+          **On Android TV / Google TV:** install \`${APK32#dist/}\` (32-bit, works on every TV and TV box) with a file manager or Send Files to TV. On a 64-bit device either APK works.
+
           **On Windows (YTM Windows Companion):** download \`${ZIP#dist/}\`, unzip it anywhere and run \`ytm-rs.exe\`. It keeps its settings in a \`data\` folder beside it, apart from an installed ytm-rs, and updates itself from these releases. Sign in with the same Google account as on your phone for Your devices and settings sync.
 
           Built from ${GITHUB_SHA::7}. Full history: [ANDROID_CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/main/ANDROID_CHANGELOG.md).
           NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" "$ZIP" --clobber
+            gh release upload "$TAG" "$APK" "$APK32" "$ZIP" --clobber
             gh release edit "$TAG" --notes-file notes.md --latest
           else
-            gh release create "$TAG" "$APK" "$ZIP" --target "$GITHUB_SHA" --title "ytm-rs for Android $V" --notes-file notes.md --latest
+            gh release create "$TAG" "$APK" "$APK32" "$ZIP" --target "$GITHUB_SHA" --title "ytm-rs for Android $V" --notes-file notes.md --latest
           fi

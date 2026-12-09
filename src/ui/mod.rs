@@ -2621,12 +2621,17 @@ impl eframe::App for App {
         }
         // Whether anything took the autoscroll's nudge, and its marker over everything.
         self.autoscroll.after_frame(&ctx);
+        tv_focus_ring(&ctx);
         // Next frame's root starts from the pages' mode.
         theme::set_mode(&ctx, light);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.zoom = ctx.zoom_factor();
+        // On a TV the remote's arrows move between buttons (egui's focus), from the first.
+        if ctx.options(|o| o.dpad_navigation) != tv() {
+            ctx.options_mut(|o| o.dpad_navigation = tv());
+        }
         // Android: the pages stay clear of the status and navigation bars.
         #[cfg(target_os = "android")]
         if let Some(window) = raw.screen_rect {
@@ -3328,4 +3333,149 @@ mod start_page_tests {
 /// sheet under it. A layer that isn't an `Area` needs telling where it is, every frame.
 fn bar_layer_state(ctx: &egui::Context, layer: egui::LayerId, rect: egui::Rect) {
     ctx.memory_mut(|m| m.areas_mut().set_state(layer, egui::AreaState { pivot_pos: Some(rect.min), size: Some(rect.size()), interactable: true, ..Default::default() }));
+}
+
+/// Whether the app runs on a TV (Android TV / Google TV), driven with a remote's D-pad:
+/// its arrows move between buttons and OK presses one, instead of a pointer.
+pub(crate) fn tv() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::is_tv()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        false
+    }
+}
+
+/// On a TV: a ring around the button the remote's D-pad is on, over everything, so it's
+/// clear from the couch what OK will press.
+fn tv_focus_ring(ctx: &egui::Context) {
+    if !tv() {
+        return;
+    }
+    let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return };
+    // Its part on screen (a row half scrolled out has only that ringed).
+    let rect = r.interact_rect;
+    if !rect.is_positive() {
+        return;
+    }
+    let ink = if theme::light() { Color32::BLACK } else { Color32::WHITE };
+    let radius = (rect.width().min(rect.height()) * 0.5).min(12.0) + 3.0;
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("tv-focus")));
+    painter.rect_stroke(rect.expand(3.0), radius, egui::Stroke::new(3.0, ink), egui::StrokeKind::Outside);
+}
+
+#[cfg(test)]
+mod tv_tests {
+    use egui::{Event, Id, Key, Modifiers, RawInput, Rect, pos2, vec2};
+
+    const SCREEN: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0));
+
+    /// A frame of a page as the app's are: ten rows, each a sideways-scrolling row of three
+    /// tiles (as shelves of covers are), in a 400×200 window. The tiles' ids, by row.
+    fn frame(ctx: &egui::Context, time: f64, events: Vec<Event>) -> Vec<Vec<Id>> {
+        let mut tiles = vec![Vec::new(); 10];
+        let raw = RawInput { screen_rect: Some(SCREEN), time: Some(time), events, ..Default::default() };
+        ctx.run_ui(raw, |ui| {
+            egui::ScrollArea::vertical().id_salt("page").show(ui, |ui| {
+                for (row, ids) in tiles.iter_mut().enumerate() {
+                    egui::ScrollArea::horizontal().id_salt(("row", row)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for _ in 0..3 {
+                                ids.push(ui.allocate_exact_size(vec2(160.0, 60.0), egui::Sense::click()).1.id);
+                            }
+                        });
+                    });
+                }
+            });
+        })
+        .textures_delta
+        .clear();
+        tiles
+    }
+
+    fn press(key: Key) -> Vec<Event> {
+        vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]
+    }
+
+    /// A press, then frames enough for any scrolling to settle.
+    fn remote(ctx: &egui::Context, time: &mut f64, key: Key) -> Vec<Vec<Id>> {
+        *time += 0.1;
+        frame(ctx, *time, press(key));
+        for _ in 0..4 {
+            *time += 1.0;
+            frame(ctx, *time, Vec::new());
+        }
+        frame(ctx, *time, Vec::new())
+    }
+
+    #[test]
+    fn arrows_take_no_focus_off_a_tv() {
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        frame(&ctx, time, Vec::new());
+        remote(&ctx, &mut time, Key::ArrowDown);
+        assert_eq!(ctx.memory(|m| m.focused()), None);
+    }
+
+    #[test]
+    fn the_remote_starts_at_the_first_tile_and_the_page_follows_it() {
+        let ctx = egui::Context::default();
+        ctx.options_mut(|o| o.dpad_navigation = true);
+        let mut time = 0.0;
+        let tiles = frame(&ctx, time, Vec::new());
+        remote(&ctx, &mut time, Key::ArrowDown);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(tiles[0][0]), "the first arrow starts at the first tile");
+        let mut tiles = tiles;
+        for _ in 0..6 {
+            tiles = remote(&ctx, &mut time, Key::ArrowDown);
+        }
+        for _ in 0..2 {
+            tiles = remote(&ctx, &mut time, Key::ArrowRight);
+        }
+        assert_eq!(ctx.memory(|m| m.focused()), Some(tiles[6][2]), "down six rows, then right to the third tile");
+        // Both scrolled to it: the page down to the 7th row, the row sideways to its 3rd tile.
+        let rect = ctx.read_response(tiles[6][2]).unwrap().rect;
+        assert!(SCREEN.contains_rect(rect), "the focused tile is on screen: {rect:?}");
+    }
+    #[test]
+    fn the_remote_passes_over_a_text_box_until_ok_is_pressed_on_it() {
+        let ctx = egui::Context::default();
+        ctx.options_mut(|o| o.dpad_navigation = true);
+        let mut text = String::new();
+        let mut ids = Vec::new();
+        let mut keyboard = false;
+        let mut run = |time: f64, events: Vec<Event>, text: &mut String| {
+            let raw = RawInput { screen_rect: Some(SCREEN), time: Some(time), events, ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| {
+                ids = vec![ui.button("Above").id, ui.text_edit_singleline(text).id, ui.button("Below").id];
+            });
+            out.textures_delta.clear();
+            keyboard = out.platform_output.ime.is_some();
+            (ids.clone(), keyboard)
+        };
+        let mut t = 0.0;
+        let mut step = |events: Vec<Event>, text: &mut String| {
+            t += 0.1;
+            run(t, events, text);
+            t += 0.1;
+            run(t, Vec::new(), text)
+        };
+        step(Vec::new(), &mut text);
+        step(press(Key::ArrowDown), &mut text);
+        let (ids, keyboard) = step(press(Key::ArrowDown), &mut text);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(ids[1]), "down onto the text box");
+        assert!(!keyboard, "passing over it doesn't open the keyboard");
+        step(vec![Event::Text("x".into())], &mut text);
+        assert_eq!(text, "", "nor type in it");
+        let (ids, _) = step(press(Key::ArrowDown), &mut text);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(ids[2]), "and down past it");
+        step(press(Key::ArrowUp), &mut text);
+        let (ids, keyboard) = step(press(Key::Enter), &mut text);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(ids[1]), "OK on it keeps it focused");
+        assert!(keyboard, "and opens the keyboard");
+        step(vec![Event::Text("hi".into())], &mut text);
+        assert_eq!(text, "hi");
+    }
 }

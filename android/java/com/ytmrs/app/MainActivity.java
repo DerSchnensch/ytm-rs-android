@@ -461,6 +461,13 @@ public class MainActivity extends NativeActivity {
         });
     }
 
+    /** Whether this is a TV (Android TV / Google TV), driven with a remote's D-pad. */
+    public boolean ytmIsTv() {
+        android.app.UiModeManager ui = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
+        return (ui != null && ui.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
+                || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+    }
+
     public boolean ytmStopOnClose() {
         return FloatingPlayer.stopOnClose(this);
     }

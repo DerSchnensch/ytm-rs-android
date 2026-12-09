@@ -629,6 +629,21 @@ impl<'t> TextEdit<'t> {
 
         let mut text_changed = false;
 
+        // TV remote mode: the D-pad passes over a text box without typing in it or opening
+        // the on-screen keyboard. OK (or a click) on it starts typing, until it loses focus.
+        let (tv_idle, tv_engaging) = if interactive && ui.ctx().options(|o| o.dpad_navigation) {
+            let key = id.with("tv-typing");
+            let focused = ui.memory(|mem| mem.has_focus(id));
+            let typing = focused && ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+            let engaging = focused
+                && !typing
+                && ui.input(|i| i.key_pressed(Key::Enter) || i.pointer.any_click());
+            ui.data_mut(|d| d.insert_temp(key, typing || engaging));
+            (!typing && !engaging, engaging)
+        } else {
+            (false, false)
+        };
+
         let mut handle_events = |ui: &Ui,
                                  galley: &mut Arc<Galley>,
                                  layouter: LayouterFn<'_>,
@@ -651,7 +666,7 @@ impl<'t> TextEdit<'t> {
                 text_changed = true;
             }
 
-            if interactive && ui.memory(|mem| mem.has_focus(id)) {
+            if interactive && !tv_idle && !tv_engaging && ui.memory(|mem| mem.has_focus(id)) {
                 ui.memory_mut(|mem| mem.set_focus_lock_filter(id, event_filter));
 
                 let default_cursor_range = if cursor_at_end {
@@ -1046,7 +1061,7 @@ impl<'t> TextEdit<'t> {
                             }
                         }
                     }
-                    if ui.memory(|mem| mem.owns_ime_events(id)) {
+                    if !tv_idle && ui.memory(|mem| mem.owns_ime_events(id)) {
                         // Set IME output (in screen coords) when text is editable and visible
                         let to_global = ui
                             .ctx()

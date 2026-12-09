@@ -16,9 +16,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Android TV / Google TV: no touchscreen needed (the remote's D-pad moves around). -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
     <application
         android:label="YT Music"
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:hasCode="true"
         android:extractNativeLibs="true"
         android:usesCleartextTraffic="true"
@@ -33,6 +38,21 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection">
             <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
         </activity>
+
+        <!-- The TV home screen's entry, with its banner. Apart from the icons below, so
+             picking an app icon never takes the app off the TV's home screen. -->
+        <activity-alias
+            android:name=".Tv"
+            android:targetActivity=".MainActivity"
+            android:banner="@drawable/tv_banner"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="ytm_rs" />
+        </activity-alias>
 
         <!-- Settings › App icon: the launcher's entry is one of these, each with its own
              icon; picking another turns it on and the others off. Each carries the library

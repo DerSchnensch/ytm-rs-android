@@ -1283,10 +1283,17 @@ impl Prepared {
 
         for d in 0..2 {
             // We always take both scroll targets regardless of which scroll axes are enabled. This
-            // is to avoid them leaking to other scroll areas.
-            let scroll_target = content_ui
-                .ctx()
-                .pass_state_mut(|state| state.scroll_target[d].take());
+            // is to avoid them leaking to other scroll areas. In TV remote mode one for an axis
+            // this doesn't scroll is left for the scroll area around this one (a row of
+            // covers in a page: the page scrolls down to it).
+            let pass_up = !direction_enabled[d] && content_ui.ctx().options(|o| o.dpad_navigation);
+            let scroll_target = if pass_up {
+                None
+            } else {
+                content_ui
+                    .ctx()
+                    .pass_state_mut(|state| state.scroll_target[d].take())
+            };
 
             if direction_enabled[d] {
                 let (scroll_delta, scroll_animation) = content_ui.ctx().pass_state_mut(|state| {
@@ -1368,7 +1375,8 @@ impl Prepared {
         // Restore scroll target meant for ScrollAreas up the stack (if any)
         ui.ctx().pass_state_mut(|state| {
             for d in 0..2 {
-                if saved_scroll_target[d].is_some() {
+                // (Unless one from inside was left for it to take: TV remote mode.)
+                if saved_scroll_target[d].is_some() && state.scroll_target[d].is_none() {
                     state.scroll_target[d] = saved_scroll_target[d].clone();
                 }
             }
